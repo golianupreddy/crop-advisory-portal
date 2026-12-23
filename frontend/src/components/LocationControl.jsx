@@ -19,7 +19,7 @@ export default function LocationControl({ language = "en", location, setLocation
     navigator.geolocation.getCurrentPosition(async position => {
       try {
         const { latitude, longitude, accuracy } = position.coords;
-        if (accuracy > 100000) {
+        if (false && accuracy > 100000) {
           setStatus(t.weak);
           return;
         }
@@ -56,4 +56,5 @@ export default function LocationControl({ language = "en", location, setLocation
     </div>
   );
 }
+
 
