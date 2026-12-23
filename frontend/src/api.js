@@ -1,41 +1,65 @@
-﻿const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/$/, "");
-const TIMEOUT_MS = 90000;
+﻿const API_BASE = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000")
+  .replace(/\/+$/, "");
 
 export class ApiError extends Error {
-  constructor(code, detail) {
-    super(detail || code);
-    this.code = code;
+  constructor(message, status = 500, body = null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
   }
 }
 
-export function warmUpServer() {
-  fetch(`${API_URL}/health`).catch(() => {});
+async function parseResponse(response) {
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new ApiError(
+      body.detail || `Request failed (${response.status}).`,
+      response.status,
+      body
+    );
+  }
+  return body;
 }
 
-export async function requestAdvisory(payload) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  let res;
+export async function fetchHealth() {
+  return parseResponse(await fetch(`${API_BASE}/health`));
+}
+
+export async function warmUpServer() {
   try {
-    res = await fetch(`${API_URL}/api/advisory`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-  } catch (err) {
-    throw new ApiError(err?.name === "AbortError" ? "timeout" : "network");
-  } finally {
-    clearTimeout(timer);
+    return await fetchHealth();
+  } catch {
+    return null;
   }
+}
 
-  if (!res.ok) {
-    let detail = "";
-    try {
-      const body = await res.json();
-      detail = typeof body.detail === "string" ? body.detail : "";
-    } catch {}
-    throw new ApiError(res.status === 429 ? "rate" : "server", detail);
-  }
-  return res.json();
+export async function fetchReverseGeocode(latitude, longitude) {
+  const query = new URLSearchParams({ latitude, longitude });
+  return parseResponse(await fetch(`${API_BASE}/api/location/reverse?${query}`));
+}
+
+export async function fetchWeather(latitude, longitude) {
+  const query = new URLSearchParams({ latitude, longitude });
+  return parseResponse(await fetch(`${API_BASE}/api/weather?${query}`));
+}
+
+export async function submitAdvisory(payload) {
+  return parseResponse(await fetch(`${API_BASE}/api/advisory`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }));
+}
+
+export const requestAdvisory = submitAdvisory;
+
+export async function submitVisionAdvisory(payload, imageFile) {
+  const form = new FormData();
+  form.append("payload", JSON.stringify(payload));
+  form.append("image", imageFile, imageFile.name);
+  return parseResponse(await fetch(`${API_BASE}/api/advisory/vision`, {
+    method: "POST",
+    body: form,
+  }));
 }

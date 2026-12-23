@@ -1,179 +1,349 @@
-import asyncio
-import json
+﻿import asyncio
 import logging
 import os
-import random
-import re
 import time
-import uuid
-from collections import defaultdict, deque
-from datetime import datetime, timezone
+from collections import defaultdict
+from functools import lru_cache
+from typing import Annotated
 
+import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
-from google.genai import errors, types
-from pydantic import ValidationError
+from google.genai import types
 
-load_dotenv()
-
-from prompts import SYSTEM_INSTRUCTION, build_prompt
-from schemas import AdvisoryRequest, AdvisoryResponse, GeminiAdvisory
-
-logging.basicConfig(level=logging.INFO)
-log = logging.getLogger("crop-advisory")
-
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-MODELS = [
-    m.strip()
-    for m in os.getenv(
-        "GEMINI_MODELS", "gemini-2.5-flash,gemini-3.5-flash,gemini-2.5-flash-lite"
-    ).split(",")
-    if m.strip()
-]
-ALLOWED_ORIGINS = [
-    o.strip().rstrip("/") for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()
-]
-RATE_LIMIT = int(os.getenv("RATE_LIMIT_PER_10_MIN", "15"))
-
-RETRYABLE_CODES = {429, 500, 502, 503, 504}
-RETRIES_PER_MODEL = 2
-ATTEMPT_TIMEOUT_SECONDS = 40
-BASE_BACKOFF_SECONDS = 1.5
-
-app = FastAPI(title="AI Crop Advisory Portal API", version="1.0.0")
-
-allow_all = "*" in ALLOWED_ORIGINS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"] if allow_all else ALLOWED_ORIGINS,
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["*"],
+from prompts import build_prompt
+from schemas import (
+    AdvisoryRequest,
+    AdvisoryResponse,
+    ReverseGeocodeResponse,
+    WeatherResponse,
 )
 
-_client: genai.Client | None = None
+load_dotenv()
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("crop-advisory")
 
+app = FastAPI(title="Telangana Crop Advisory", version="2.0.0")
 
-def get_client() -> genai.Client:
-    global _client
-    if not GEMINI_API_KEY:
-        raise HTTPException(status_code=503, detail="AI service is not configured.")
-    if _client is None:
-        _client = genai.Client(api_key=GEMINI_API_KEY)
-    return _client
+origins_raw = os.getenv("ALLOWED_ORIGINS", "*").strip()
+origins = ["*"] if origins_raw == "*" else [
+    value.strip().rstrip("/")
+    for value in origins_raw.split(",")
+    if value.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 
+MAX_IMAGE_BYTES = max(64_000, int(os.getenv("MAX_IMAGE_BYTES", "4000000")))
+NOMINATIM_BASE_URL = os.getenv(
+    "NOMINATIM_BASE_URL", "https://nominatim.openstreetmap.org"
+).rstrip("/")
+NOMINATIM_USER_AGENT = os.getenv(
+    "NOMINATIM_USER_AGENT",
+    "TelanganaCropAdvisory/1.0 (contact: golianupreddy@example.com)",
+)
+ALLOWED_MIME = {
+    "image/jpeg": "jpeg",
+    "image/png": "png",
+    "image/webp": "webp",
+}
+OSM_ATTRIBUTION = "© OpenStreetMap contributors"
 
-_hits: dict[str, deque] = defaultdict(deque)
+_geo_cache: dict[tuple[float, float], tuple[float, dict]] = {}
+_geo_lock = asyncio.Lock()
+_geo_last_request = 0.0
+_rate_buckets: dict[str, list[float]] = defaultdict(list)
+_rate_lock = asyncio.Lock()
 
+@lru_cache
+def get_client():
+    key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY is not configured")
+    return genai.Client(api_key=key)
 
-def check_rate_limit(request: Request) -> None:
-    forwarded = request.headers.get("x-forwarded-for")
-    ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "unknown")
+def configured_models() -> list[str]:
+    raw = os.getenv("GEMINI_MODELS", "gemini-3.5-flash-lite")
+    return [m.strip() for m in raw.split(",") if m.strip()]
+
+async def enforce_rate_limit(request: Request, bucket: str, limit: int, window: int):
+    client_ip = request.client.host if request.client else "unknown"
+    key = f"{bucket}:{client_ip}"
     now = time.monotonic()
-    q = _hits[ip]
-    while q and now - q[0] > 600:
-        q.popleft()
-    if len(q) >= RATE_LIMIT:
-        raise HTTPException(status_code=429, detail="Too many requests. Please wait a few minutes.")
-    q.append(now)
-
-
-def parse_model_json(text: str) -> dict:
-    cleaned = text.strip()
-    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
-    cleaned = re.sub(r"\s*```$", "", cleaned)
-    return json.loads(cleaned)
-
-
-async def generate_advisory(req: AdvisoryRequest) -> tuple[GeminiAdvisory, str]:
-    client = get_client()
-    prompt = build_prompt(req)
-    config = types.GenerateContentConfig(
-        system_instruction=SYSTEM_INSTRUCTION,
-        response_mime_type="application/json",
-        response_schema=GeminiAdvisory,
-        max_output_tokens=4096,
-    )
-
-    last_error: Exception | None = None
-
-    for model in MODELS:
-        for attempt in range(RETRIES_PER_MODEL):
-            try:
-                response = await asyncio.wait_for(
-                    client.aio.models.generate_content(model=model, contents=prompt, config=config),
-                    timeout=ATTEMPT_TIMEOUT_SECONDS,
-                )
-                text = response.text
-                if not text:
-                    raise ValueError("Empty response from model")
-                advisory = GeminiAdvisory.model_validate(parse_model_json(text))
-                if not advisory.likely_causes or not advisory.seven_day_plan:
-                    raise ValueError("Incomplete advisory from model")
-                return advisory, model
-
-            except errors.APIError as exc:
-                last_error = exc
-                code = getattr(exc, "code", None)
-                message = str(exc)
-                log.warning("Gemini API error model=%s code=%s attempt=%s", model, code, attempt + 1)
-                if code in (401, 403) or "API key" in message:
-                    raise HTTPException(status_code=500, detail="AI service credentials are invalid.")
-                if code in RETRYABLE_CODES and attempt < RETRIES_PER_MODEL - 1:
-                    await asyncio.sleep(BASE_BACKOFF_SECONDS * (2**attempt) + random.random())
-                    continue
-                break
-
-            except asyncio.TimeoutError as exc:
-                last_error = exc
-                log.warning("Gemini timeout model=%s", model)
-                break
-
-            except (ValueError, ValidationError) as exc:
-                last_error = exc
-                log.warning("Bad model output model=%s attempt=%s: %s", model, attempt + 1, exc)
-                if attempt < RETRIES_PER_MODEL - 1:
-                    await asyncio.sleep(BASE_BACKOFF_SECONDS)
-                    continue
-                break
-
-            except Exception as exc:
-                last_error = exc
-                log.exception("Unexpected error model=%s", model)
-                break
-
-    log.error("All models failed. Last error: %r", last_error)
-    raise HTTPException(
-        status_code=502,
-        detail="The AI service is temporarily unavailable. Please try again shortly.",
-    )
-
-
-@app.get("/")
-async def root():
-    return {"service": "AI Crop Advisory Portal API", "docs": "/docs", "health": "/health"}
-
+    async with _rate_lock:
+        recent = [t for t in _rate_buckets[key] if now - t < window]
+        if len(recent) >= limit:
+            raise HTTPException(status_code=429, detail="Too many requests. Please wait and try again.")
+        recent.append(now)
+        _rate_buckets[key] = recent
 
 @app.get("/health")
-async def health():
+def health():
     return {
         "status": "ok",
-        "models": MODELS,
-        "ai_configured": bool(GEMINI_API_KEY),
-        "time": datetime.now(timezone.utc).isoformat(),
+        "models": configured_models(),
+        "ai_configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
     }
 
+def valid_coordinates(latitude: float, longitude: float) -> None:
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        raise HTTPException(status_code=422, detail="Invalid coordinates.")
+
+def normalize_location(address: dict, display_name: str | None) -> dict:
+    village = (
+        address.get("village")
+        or address.get("hamlet")
+        or address.get("town")
+        or address.get("city")
+        or address.get("suburb")
+    )
+    mandal = (
+        address.get("county")
+        or address.get("municipality")
+        or address.get("subdistrict")
+    )
+    district = address.get("state_district") or address.get("district")
+    state = address.get("state", "")
+    if state and "telangana" not in state.lower():
+        district = None
+        mandal = None
+        village = None
+
+    return ReverseGeocodeResponse(
+        district=district,
+        mandal=mandal,
+        village=village,
+        display_name=display_name,
+        attribution=OSM_ATTRIBUTION,
+    ).model_dump()
+
+@app.get("/api/location/reverse", response_model=ReverseGeocodeResponse)
+async def reverse_geocode(
+    request: Request,
+    latitude: Annotated[float, Query(ge=-90, le=90)],
+    longitude: Annotated[float, Query(ge=-180, le=180)],
+):
+    await enforce_rate_limit(request, "reverse", 8, 60)
+    valid_coordinates(latitude, longitude)
+
+    key = (round(latitude, 3), round(longitude, 3))
+    now = time.monotonic()
+    cached = _geo_cache.get(key)
+    if cached and cached[0] > now:
+        return cached[1]
+
+    global _geo_last_request
+    async with _geo_lock:
+        cached = _geo_cache.get(key)
+        if cached and cached[0] > time.monotonic():
+            return cached[1]
+
+        wait = 1.05 - (time.monotonic() - _geo_last_request)
+        if wait > 0:
+            await asyncio.sleep(wait)
+
+        params = {
+            "format": "jsonv2",
+            "lat": latitude,
+            "lon": longitude,
+            "zoom": 10,
+            "addressdetails": 1,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as client:
+                response = await client.get(
+                    f"{NOMINATIM_BASE_URL}/reverse",
+                    params=params,
+                    headers={
+                        "User-Agent": NOMINATIM_USER_AGENT,
+                        "Accept": "application/json",
+                    },
+                )
+            _geo_last_request = time.monotonic()
+            response.raise_for_status()
+            body = response.json()
+            result = normalize_location(
+                body.get("address") or {},
+                body.get("display_name"),
+            )
+            _geo_cache[key] = (time.monotonic() + 86400, result)
+            return result
+        except (httpx.HTTPError, ValueError, KeyError):
+            logger.warning("Nominatim failed, trying BigDataCloud fallback")
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(6.0), follow_redirects=True) as client:
+                    fb = await client.get(
+                        "https://api.bigdatacloud.net/data/reverse-geocode-client",
+                        params={"latitude": latitude, "longitude": longitude, "localityLanguage": "en"},
+                    )
+                fb.raise_for_status()
+                fb_data = fb.json()
+                admin = fb_data.get("localityInfo", {}).get("administrative", [])
+                district = fb_data.get("city") or next((a.get("name") for a in admin if "district" in (a.get("description") or "").lower()), None)
+                village = fb_data.get("locality") or None
+                result = ReverseGeocodeResponse(
+                    district=district,
+                    mandal=None,
+                    village=village,
+                    display_name=", ".join(x for x in [village, district, fb_data.get("principalSubdivision")] if x),
+                    attribution="BigDataCloud / OpenStreetMap",
+                ).model_dump()
+                _geo_cache[key] = (time.monotonic() + 86400, result)
+                return result
+            except (httpx.HTTPError, ValueError, KeyError):
+                logger.exception("Reverse geocoding fallback also failed")
+                return ReverseGeocodeResponse(attribution=OSM_ATTRIBUTION)
+
+@app.get("/api/weather", response_model=WeatherResponse)
+async def get_weather(
+    request: Request,
+    latitude: Annotated[float, Query(ge=-90, le=90)],
+    longitude: Annotated[float, Query(ge=-180, le=180)],
+):
+    await enforce_rate_limit(request, "weather", 20, 60)
+    valid_coordinates(latitude, longitude)
+
+    params = {
+        "latitude": latitude,
+        "longitude": longitude,
+        "current": "temperature_2m,relative_humidity_2m",
+        "hourly": "precipitation_probability",
+        "forecast_days": 1,
+        "timezone": "auto",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as client:
+            response = await client.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params=params,
+                headers={"Accept": "application/json"},
+            )
+        response.raise_for_status()
+        body = response.json()
+        current = body.get("current") or {}
+        hourly = body.get("hourly") or {}
+        probability = (hourly.get("precipitation_probability") or [None])[0]
+        return WeatherResponse(
+            temperature_c=current.get("temperature_2m"),
+            relative_humidity=current.get("relative_humidity_2m"),
+            precipitation_probability=probability,
+            observed_at=current.get("time"),
+            source="Open-Meteo model forecast",
+        )
+    except (httpx.HTTPError, ValueError, KeyError):
+        logger.exception("Weather lookup failed")
+        raise HTTPException(status_code=503, detail="Weather is temporarily unavailable.")
+
+async def generate_advisory(
+    data: AdvisoryRequest,
+    image_bytes: bytes | None = None,
+    mime_type: str | None = None,
+) -> AdvisoryResponse:
+    try:
+        client = get_client()
+    except Exception:
+        logger.exception("Gemini client unavailable")
+        raise HTTPException(status_code=503, detail="Advisory service is not configured.")
+
+    prompt = build_prompt(data, include_vision=image_bytes is not None)
+    contents: list = [prompt]
+    if image_bytes is not None and mime_type is not None:
+        contents.append(types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
+
+    errors = []
+    for model in configured_models():
+        try:
+            response = await asyncio.to_thread(
+                client.models.generate_content,
+                model=model,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=AdvisoryResponse,
+                    max_output_tokens=1800,
+                ),
+            )
+            if getattr(response, "parsed", None) is not None:
+                return AdvisoryResponse.model_validate(response.parsed)
+            if not response.text:
+                raise ValueError("Empty model response")
+            return AdvisoryResponse.model_validate_json(response.text)
+        except Exception as exc:
+            logger.warning("Gemini model %s failed: %s", model, exc)
+            errors.append(model)
+
+    logger.error("All configured Gemini models failed: %s", errors)
+    raise HTTPException(
+        status_code=502,
+        detail="The advisory could not be generated. Please retry later or consult a local agriculture officer.",
+    )
 
 @app.post("/api/advisory", response_model=AdvisoryResponse)
-async def create_advisory(payload: AdvisoryRequest, request: Request):
-    check_rate_limit(request)
-    advisory, model_used = await generate_advisory(payload)
-    return AdvisoryResponse(
-        **advisory.model_dump(),
-        id=uuid.uuid4().hex,
-        language=payload.language,
-        model_used=model_used,
-        generated_at=datetime.now(timezone.utc).isoformat(),
-    )
+async def text_advisory(request: Request, data: AdvisoryRequest):
+    await enforce_rate_limit(request, "advisory", 10, 60)
+    return await generate_advisory(data)
+
+def image_signature_matches(data: bytes, mime_type: str) -> bool:
+    if mime_type == "image/jpeg":
+        return data.startswith(b"\xff\xd8\xff")
+    if mime_type == "image/png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if mime_type == "image/webp":
+        return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return False
+
+async def read_limited(upload: UploadFile, limit: int) -> bytes:
+    chunks = []
+    total = 0
+    while True:
+        chunk = await upload.read(64 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(status_code=413, detail="Image exceeds the upload limit.")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+@app.post("/api/advisory/vision", response_model=AdvisoryResponse)
+async def vision_advisory(
+    request: Request,
+    payload: Annotated[str, Form()],
+    image: Annotated[UploadFile, File()],
+):
+    await enforce_rate_limit(request, "vision", 4, 60)
+    try:
+        data = AdvisoryRequest.model_validate_json(payload)
+    except Exception:
+        raise HTTPException(status_code=422, detail="Invalid advisory payload.")
+
+    mime_type = (image.content_type or "").lower().split(";")[0].strip()
+    if mime_type not in ALLOWED_MIME:
+        raise HTTPException(status_code=415, detail="Use a JPEG, PNG, or WebP image.")
+
+    image_bytes = await read_limited(image, MAX_IMAGE_BYTES)
+    if not image_bytes or not image_signature_matches(image_bytes, mime_type):
+        raise HTTPException(status_code=415, detail="Image content does not match an accepted image format.")
+
+    result = await generate_advisory(data, image_bytes, mime_type)
+    if result.visual_observations is None:
+        result.visual_observations = []
+    if not result.image_limitations:
+        result.image_limitations = (
+            "A photo cannot confirm a crop diagnosis. Image quality, lighting, and "
+            "field context can limit interpretation."
+        )
+    if not result.confirmation_warning:
+        result.confirmation_warning = (
+            "Confirm with a local AEO/ADA/KVK or qualified agronomist before chemical spraying."
+        )
+    return result
+
+

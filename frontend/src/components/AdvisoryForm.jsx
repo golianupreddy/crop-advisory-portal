@@ -1,127 +1,149 @@
-﻿import { CROPS, SOILS, STAGES, CHIPS } from "../i18n";
+﻿import { useState } from "react";
+import CropPicker from "./CropPicker";
+import LocationControl from "./LocationControl";
+import WeatherSummary from "./WeatherSummary";
+import VoiceInput from "./VoiceInput";
+import PhotoInput from "./PhotoInput";
+import AdvisoryResult from "./AdvisoryResult";
+import { fetchWeather, submitAdvisory, submitVisionAdvisory } from "../api";
 
-const field =
-  "w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200";
-const label = "mb-1.5 block text-sm font-semibold text-slate-700";
+const historyKey = "crop-advisory-history-v2";
 
-export default function AdvisoryForm({ lang, t, form, onChange, onSubmit, loading, error }) {
-  function addChip(text) {
-    const current = form.problem.trim();
-    if (current.includes(text)) return;
-    onChange({ problem: current ? `${current}, ${text}` : text });
+export default function AdvisoryForm({ language = "en" }) {
+  const te = language === "te";
+  const [crop, setCrop] = useState("");
+  const [location, setLocation] = useState("");
+  const [soil, setSoil] = useState("");
+  const [stage, setStage] = useState("");
+  const [problem, setProblem] = useState("");
+  const [weather, setWeather] = useState(null);
+  const [photo, setPhoto] = useState(null);
+  const [result, setResult] = useState(null);
+  const [history, setHistory] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(historyKey) || "[]"); }
+    catch { return []; }
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function loadWeather(latitude, longitude) {
+    try {
+      setWeather(await fetchWeather(latitude, longitude));
+    } catch {
+      setWeather(null);
+    }
   }
 
+  function addVoice(text) {
+    setProblem(previous => previous ? `${previous} ${text}` : text);
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    setError("");
+    if (!crop.trim() || problem.trim().length < 3) {
+      setError(te ? "పంట, సమస్య వివరాలు నమోదు చేయండి." : "Enter a crop and describe the problem.");
+      return;
+    }
+    const payload = {
+      language,
+      crop: crop.trim(),
+      location: location.trim(),
+      soil_type: soil,
+      growth_stage: stage,
+      problem: problem.trim(),
+      weather,
+    };
+
+    setBusy(true);
+    try {
+      const data = photo
+        ? await submitVisionAdvisory(payload, photo)
+        : await submitAdvisory(payload);
+
+      setResult(data);
+      const entry = {
+        id: Date.now(),
+        createdAt: new Date().toISOString(),
+        crop: payload.crop,
+        location: payload.location,
+        result: data,
+      };
+      const next = [entry, ...history].slice(0, 5);
+      setHistory(next);
+      localStorage.setItem(historyKey, JSON.stringify(next));
+    } catch (e) {
+      setError(e.message || (te ? "సలహా పొందలేకపోయాం." : "Could not get advice."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const labels = te
+    ? { soil: "నేల రకం", stage: "పంట దశ", problem: "సమస్య / ప్రశ్న", send: "సలహా పొందండి", loading: "సలహా సిద్ధమవుతోంది…", history: "ఇటీవలి సలహాలు" }
+    : { soil: "Soil type", stage: "Growth stage", problem: "Problem / question", send: "Get advisory", loading: "Preparing advisory…", history: "Recent advisories" };
+
+  const soils = ["Clay Loam", "Black Cotton", "Red Loam", "Alluvial", "Sandy"];
+  const stages = ["Nursery / Sowing", "Vegetative / Tillering", "Flowering", "Fruiting / Harvest"];
+
   return (
-    <form onSubmit={onSubmit} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-      <div>
-        <span className={label}>{t.cropLabel}</span>
-        <div className="flex flex-wrap gap-2">
-          {CROPS.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => onChange({ cropId: c.id })}
-              aria-pressed={form.cropId === c.id}
-              className={`rounded-full border px-4 py-2 text-sm font-medium transition ${
-                form.cropId === c.id
-                  ? "border-emerald-600 bg-emerald-600 text-white"
-                  : "border-slate-300 bg-white text-slate-700 hover:border-emerald-500 hover:bg-emerald-50"
-              }`}
-            >
-              {c.label[lang]}
-            </button>
-          ))}
-        </div>
-        {form.cropId === "custom" && (
-          <div className="mt-3">
-            <label htmlFor="customCrop" className={label}>{t.customCropLabel}</label>
-            <input
-              id="customCrop"
-              type="text"
-              maxLength={120}
-              value={form.customCrop}
-              onChange={(e) => onChange({ customCrop: e.target.value })}
-              placeholder={t.customCropPlaceholder}
-              className={field}
-            />
+    <main translate="no" className="notranslate mx-auto max-w-3xl space-y-5 px-4 py-5">
+      <form onSubmit={submit} className="space-y-5 rounded-2xl bg-white p-4 shadow-sm sm:p-6">
+        <CropPicker language={language} value={crop} onChange={setCrop} />
+        <LocationControl language={language} location={location} setLocation={setLocation} onWeather={loadWeather} />
+        <WeatherSummary language={language} weather={weather} />
+
+        <label className="block font-bold">
+          {labels.soil}
+          <select value={soil} onChange={e => setSoil(e.target.value)}
+            className="mt-1 min-h-12 w-full rounded-xl border p-3">
+            <option value="">{te ? "ఎంచుకోండి" : "Select"}</option>
+            {soils.map(x => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </label>
+
+        <label className="block font-bold">
+          {labels.stage}
+          <select value={stage} onChange={e => setStage(e.target.value)}
+            className="mt-1 min-h-12 w-full rounded-xl border p-3">
+            <option value="">{te ? "ఎంచుకోండి" : "Select"}</option>
+            {stages.map(x => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </label>
+
+        <label className="block font-bold">
+          {labels.problem}
+          <textarea value={problem} onChange={e => setProblem(e.target.value)}
+            rows={4} maxLength={2000}
+            placeholder={te ? "ఆకులు, కాండం లేదా పండ్లలో కనిపించిన మార్పులు వివరించండి" : "Describe what you see on leaves, stems, or fruit"}
+            className="mt-1 w-full rounded-xl border p-3" />
+        </label>
+        <VoiceInput language={language} onTranscript={addVoice} />
+        <PhotoInput language={language} onPhotoChange={setPhoto} />
+
+        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
+        <button disabled={busy}
+          className="min-h-14 w-full rounded-xl bg-emerald-700 px-4 text-lg font-bold text-white disabled:opacity-60">
+          {busy ? labels.loading : labels.send}
+        </button>
+      </form>
+
+      {result && <AdvisoryResult result={result} language={language} />}
+
+      {history.length > 0 && (
+        <section className="rounded-2xl bg-white p-4">
+          <h2 className="mb-3 font-bold">{labels.history}</h2>
+          <div className="space-y-2">
+            {history.map(item => (
+              <button key={item.id} type="button" onClick={() => setResult(item.result)}
+                className="min-h-12 w-full rounded-xl bg-slate-50 p-3 text-left">
+                <span className="font-semibold">{item.crop}</span>
+                <span className="ml-2 text-sm text-slate-500">{item.location}</span>
+              </button>
+            ))}
           </div>
-        )}
-      </div>
-
-      <div>
-        <label htmlFor="location" className={label}>{t.locationLabel}</label>
-        <input
-          id="location"
-          type="text"
-          maxLength={160}
-          value={form.location}
-          onChange={(e) => onChange({ location: e.target.value })}
-          className={field}
-        />
-      </div>
-
-      <div className="grid gap-5 sm:grid-cols-2">
-        <div>
-          <label htmlFor="soil" className={label}>{t.soilLabel}</label>
-          <select id="soil" value={form.soilId} onChange={(e) => onChange({ soilId: e.target.value })} className={field}>
-            {SOILS.map((s) => (
-              <option key={s.id} value={s.id}>{s.label[lang]}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor="stage" className={label}>{t.stageLabel}</label>
-          <select id="stage" value={form.stageId} onChange={(e) => onChange({ stageId: e.target.value })} className={field}>
-            {STAGES.map((s) => (
-              <option key={s.id} value={s.id}>{s.label[lang]}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div>
-        <label htmlFor="problem" className={label}>{t.problemLabel}</label>
-        <textarea
-          id="problem"
-          rows={4}
-          maxLength={1500}
-          value={form.problem}
-          onChange={(e) => onChange({ problem: e.target.value })}
-          placeholder={t.problemPlaceholder}
-          className={field}
-        />
-        <p className="mb-2 mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">{t.chipsLabel}</p>
-        <div className="flex flex-wrap gap-2">
-          {CHIPS.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => addChip(c.label[lang])}
-              className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm text-emerald-800 transition hover:bg-emerald-100"
-            >
-              + {c.label[lang]}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {error && (
-        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          {error}
-        </div>
+        </section>
       )}
-
-      <button
-        type="submit"
-        disabled={loading}
-        className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-4 text-lg font-semibold text-white shadow transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-400"
-      >
-        {loading && (
-          <span className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden="true" />
-        )}
-        {loading ? t.submitting : t.submit}
-      </button>
-      {loading && <p className="text-center text-sm text-slate-500">{t.wakeNote}</p>}
-    </form>
+    </main>
   );
 }
