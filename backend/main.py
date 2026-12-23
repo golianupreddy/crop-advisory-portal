@@ -175,30 +175,38 @@ async def reverse_geocode(
             )
             _geo_cache[key] = (time.monotonic() + 86400, result)
             return result
-        except (httpx.HTTPError, ValueError, KeyError):
-            logger.warning("Nominatim failed, trying BigDataCloud fallback")
+        except Exception as exc:
+            logger.warning("Nominatim failed (%r), trying BigDataCloud fallback", exc)
             try:
-                async with httpx.AsyncClient(timeout=httpx.Timeout(6.0), follow_redirects=True) as client:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(10.0), follow_redirects=True) as client:
                     fb = await client.get(
                         "https://api.bigdatacloud.net/data/reverse-geocode-client",
                         params={"latitude": latitude, "longitude": longitude, "localityLanguage": "en"},
                     )
                 fb.raise_for_status()
                 fb_data = fb.json()
+                subdiv = (fb_data.get("principalSubdivision") or "").lower()
+                if subdiv and "telangana" not in subdiv:
+                    return ReverseGeocodeResponse(attribution="BigDataCloud / OpenStreetMap")
                 admin = fb_data.get("localityInfo", {}).get("administrative", [])
-                district = fb_data.get("city") or next((a.get("name") for a in admin if "district" in (a.get("description") or "").lower()), None)
+                district = fb_data.get("city") or next(
+                    (a.get("name") for a in admin if "district" in (a.get("description") or "").lower()),
+                    None,
+                )
                 village = fb_data.get("locality") or None
+                display = ", ".join(x for x in [village, district, fb_data.get("principalSubdivision")] if x) or None
                 result = ReverseGeocodeResponse(
                     district=district,
                     mandal=None,
                     village=village,
-                    display_name=", ".join(x for x in [village, district, fb_data.get("principalSubdivision")] if x),
+                    display_name=display,
                     attribution="BigDataCloud / OpenStreetMap",
                 ).model_dump()
-                _geo_cache[key] = (time.monotonic() + 86400, result)
+                if district or village:
+                    _geo_cache[key] = (time.monotonic() + 86400, result)
                 return result
-            except (httpx.HTTPError, ValueError, KeyError):
-                logger.exception("Reverse geocoding fallback also failed")
+            except Exception as fb_exc:
+                logger.warning("BigDataCloud fallback failed: %r", fb_exc)
                 return ReverseGeocodeResponse(attribution=OSM_ATTRIBUTION)
 
 @app.get("/api/weather", response_model=WeatherResponse)
