@@ -50,7 +50,19 @@ Farmer's question/problem: {data.problem}
 
 Return structured fields:
 summary, likely_causes, inspection_checklist, recommended_steps,
-seven_day_plan, safety_note, disclaimer, expert_contact.
+seven_day_plan, safety_note, disclaimer, expert_contact,
+disease_or_pest, confidence_level, escalation_required, symptoms,
+organic_control, chemical_control, prevention, fertilizer_notes.
+Fill every field that applies. Rules for the diagnosis fields:
+- disease_or_pest: the most likely problem, or say that it is unclear.
+- confidence_level: exactly low, medium or high (keep these English words).
+  Use low when details are vague or several causes fit.
+- escalation_required: true for low confidence, fast spread or heavy damage.
+- chemical_control: give active_ingredient only when confidence is medium or
+  high and there is no photo-only basis; otherwise leave it empty.
+  Always leave dosage_per_acre empty. Put protective-gear and label advice in
+  safety_notes. Never name a banned or restricted pesticide.
+- fertilizer_notes: general guidance without quantities.
 Use concise, practical list items. Include low-risk observation and integrated pest
 management steps. Do not invent observations, weather, product registrations, or
 label doses. If information is insufficient, say what to inspect next.
