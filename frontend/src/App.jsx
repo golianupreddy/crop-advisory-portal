@@ -4,6 +4,7 @@ import { UI } from "./i18n";
 import { loadLang, saveLang } from "./storage";
 import LanguageSwitcher from "./components/LanguageSwitcher";
 import AdvisoryForm from "./components/AdvisoryForm";
+import FertilizerCalculator from "./components/FertilizerCalculator";
 
 export default function App() {
   const [lang, setLang] = useState(loadLang);
@@ -73,6 +74,7 @@ export default function App() {
       )}
 
       <AdvisoryForm language={lang} />
+      <FertilizerCalculator language={lang} />
 
       <footer className="mx-auto max-w-3xl px-4 pb-10 text-xs leading-relaxed text-slate-500 print:hidden">
         {t.footer}
