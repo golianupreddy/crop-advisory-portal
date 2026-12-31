@@ -1,64 +1,155 @@
-﻿export function advisoryText(result, language = "en") {
-  const labels = language === "te"
-    ? ["సారాంశం", "సాధ్యమైన కారణాలు", "పొలంలో పరిశీలన", "తదుపరి సూచనలు", "7 రోజుల ప్రణాళిక", "భద్రత", "ఫోటో పరిమితులు"]
-    : ["Summary", "Likely causes", "Field checklist", "Recommended steps", "7-day plan", "Safety", "Image limitations"];
+﻿import { useEffect, useState } from "react";
+import { normalizeAdvisory } from "../format";
+import { UI } from "../i18n";
 
+const L = {
+  en: { overview: "Overview", symptoms: "Symptoms", organic: "Organic / Bio", chemical: "Chemical", prevention: "Prevention",
+    summary: "Summary", observed: "Visible observations", causes: "Likely causes", checklist: "Field checklist", steps: "Recommended steps",
+    plan: "7-day plan", limits: "Image limitations", fertilizer: "Fertilizer notes", safety: "Safety note", expert: "When to contact an expert",
+    warning: "Confirmation warning", important: "Important", problem: "Likely problem", confidence: "Confidence",
+    level: { low: "Low", medium: "Medium", high: "High" },
+    ingredient: "Active ingredient", dose: "Approximate dose per acre", ask: "Ask your AEO/KVK",
+    spray: "Do not spray without confirmation. Wear gloves and a mask, and follow the product label.",
+    escalate: "Get expert confirmation before acting. Contact your AEO or KVK.", call: "Kisan Call Centre: 1800-180-1551",
+    copy: "Copy advisory", copied: "Copied ✓", share: "Share on WhatsApp", print: "Print / Save PDF",
+    ai: "AI advice is not a confirmed diagnosis. Consult your AEO/ADA/KVK before spraying and follow the exact product label." },
+  te: { overview: "అవలోకనం", symptoms: "లక్షణాలు", organic: "సేంద్రియ / జీవ", chemical: "రసాయన", prevention: "నివారణ",
+    summary: "సారాంశం", observed: "చిత్రంలో కనిపించిన అంశాలు", causes: "సాధ్యమైన కారణాలు", checklist: "పొలంలో పరిశీలించాల్సినవి", steps: "సిఫార్సు చేసిన చర్యలు",
+    plan: "7 రోజుల ప్రణాళిక", limits: "ఫోటో పరిమితులు", fertilizer: "ఎరువుల సూచనలు", safety: "భద్రతా సూచన", expert: "నిపుణుడిని ఎప్పుడు సంప్రదించాలి",
+    warning: "నిర్ధారణ హెచ్చరిక", important: "ముఖ్యమైనది", problem: "సంభావ్య సమస్య", confidence: "నమ్మక స్థాయి",
+    level: { low: "తక్కువ", medium: "మధ్యస్థం", high: "ఎక్కువ" },
+    ingredient: "క్రియాశీల పదార్థం", dose: "ఎకరానికి సుమారు మోతాదు", ask: "మీ AEO/KVKని అడగండి",
+    spray: "నిర్ధారణ లేకుండా పిచికారీ చేయవద్దు. చేతి తొడుగులు, మాస్క్ ధరించి, లేబుల్ సూచనలు పాటించండి.",
+    escalate: "చర్య తీసుకునే ముందు నిపుణుల నిర్ధారణ పొందండి. మీ AEO లేదా KVKని సంప్రదించండి.", call: "కిసాన్ కాల్ సెంటర్: 1800-180-1551",
+    copy: "సలహా కాపీ", copied: "కాపీ అయింది ✓", share: "WhatsApp లో పంపండి", print: "ప్రింట్ / PDF",
+    ai: "AI సలహా నిర్ధారిత రోగ నిర్ధారణ కాదు. పిచికారీకి ముందు AEO/ADA/KVKని సంప్రదించి, ఉత్పత్తి లేబుల్‌ను పాటించండి." },
+};
+
+const has = (v) => (Array.isArray(v) ? v.length > 0 : Boolean(v));
+
+export function advisoryText(result, language = "en") {
+  const s = L[language] || L.en;
+  const a = normalizeAdvisory(result, UI[language]);
   return [
-    `${labels[0]}: ${result.summary}`,
-    `${labels[1]}: ${(result.likely_causes || []).join("; ")}`,
-    `${labels[2]}: ${(result.inspection_checklist || []).join("; ")}`,
-    `${labels[3]}: ${(result.recommended_steps || []).join("; ")}`,
-    `${labels[4]}: ${(result.seven_day_plan || []).join("; ")}`,
-    `${labels[5]}: ${result.safety_note || ""}`,
-    result.visual_observations?.length ? `Visual observations: ${result.visual_observations.join("; ")}` : "",
-    result.image_limitations ? `${labels[6]}: ${result.image_limitations}` : "",
-    result.confirmation_warning || "",
-    result.disclaimer || "",
+    [s.problem, a.disease_or_pest], [s.summary, a.summary], [s.observed, a.visual_observations],
+    [s.symptoms, a.symptoms], [s.causes, a.likely_causes], [s.checklist, a.inspection_checklist],
+    [s.steps, a.recommended_steps], [s.organic, a.organic_control], [s.prevention, a.prevention],
+    [s.plan, a.seven_day_plan], [s.safety, a.safety_note], [s.limits, a.image_limitations],
+    [s.warning, a.confirmation_warning], [s.expert, a.expert_contact],
+    [s.important, a.disclaimer || s.ai],
+  ].filter(([, v]) => has(v)).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join("; ") : v}`).join("\n\n");
+}
+
+// Kept short because very long wa.me links can fail, especially in Telugu.
+function shareText(a, s) {
+  const clip = (v, n) => { const c = Array.from(v || ""); return c.length > n ? c.slice(0, n).join("") + "…" : v || ""; };
+  return [
+    a.disease_or_pest && `${s.problem}: ${clip(a.disease_or_pest, 100)}`,
+    a.confidence_level && `${s.confidence}: ${s.level[a.confidence_level] || a.confidence_level}`,
+    a.escalate && `⚠️ ${s.escalate}`,
+    clip(a.summary, 350),
+    a.recommended_steps.length > 0 && clip(a.recommended_steps.slice(0, 3).map((x) => `• ${x}`).join("\n"), 400),
+    s.ai,
   ].filter(Boolean).join("\n\n");
 }
 
-export default function AdvisoryResult({ result, language = "en" }) {
-  if (!result) return null;
-  const te = language === "te";
-  const sections = [
-    [te ? "సారాంశం" : "Summary", result.summary],
-    [te ? "చిత్రంలో కనిపించిన అంశాలు" : "Visible observations", result.visual_observations],
-    [te ? "సాధ్యమైన కారణాలు" : "Likely causes", result.likely_causes],
-    [te ? "పొలంలో పరిశీలించాల్సినవి" : "Field checklist", result.inspection_checklist],
-    [te ? "సిఫార్సు చేసిన IPM చర్యలు" : "Recommended IPM steps", result.recommended_steps],
-    [te ? "తదుపరి 7 రోజుల ప్రణాళిక" : "Next 7-day plan", result.seven_day_plan],
-    [te ? "ఫోటో పరిమితులు" : "Image limitations", result.image_limitations],
-    [te ? "భద్రతా సూచన" : "Safety note", result.safety_note],
-    [te ? "నిపుణుడిని ఎప్పుడు సంప్రదించాలి" : "When to contact an expert", result.expert_contact],
-    [te ? "నిర్ధారణ హెచ్చరిక" : "Confirmation warning", result.confirmation_warning],
-    [te ? "ముఖ్యమైనది" : "Important", result.disclaimer],
-  ].filter(([, value]) => value && (!Array.isArray(value) || value.length));
+function Card({ title, value }) {
+  if (!has(value)) return null;
+  return (
+    <section className="rounded-xl border bg-white p-4 print:break-inside-avoid">
+      <h3 className="mb-2 font-bold text-emerald-900">{title}</h3>
+      {Array.isArray(value)
+        ? <ul className="list-disc space-y-2 pl-5 leading-6">{value.map((x, i) => <li key={i}>{x}</li>)}</ul>
+        : <p className="leading-6">{value}</p>}
+    </section>
+  );
+}
 
+export default function AdvisoryResult({ result, language = "en" }) {
+  const [tab, setTab] = useState("overview");
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { setTab("overview"); setCopied(false); }, [result]);
+  if (!result) return null;
+
+  const s = L[language] || L.en;
+  const a = normalizeAdvisory(result, UI[language]);
+  const chem = a.chemical_control;
+  const hasChem = Object.values(chem).some(Boolean) || Boolean(result.chemical_control);
+
+  const panels = [
+    ["overview", true, <>
+      <Card title={s.summary} value={a.summary} />
+      <Card title={s.observed} value={a.visual_observations} />
+      <Card title={s.causes} value={a.likely_causes} />
+      <Card title={s.checklist} value={a.inspection_checklist} />
+      <Card title={s.steps} value={a.recommended_steps} />
+      <Card title={s.plan} value={a.seven_day_plan} />
+      <Card title={s.fertilizer} value={a.fertilizer_notes} />
+      <Card title={s.limits} value={a.image_limitations} />
+    </>],
+    ["symptoms", has(a.symptoms), <Card title={s.symptoms} value={a.symptoms} />],
+    ["organic", has(a.organic_control), <Card title={s.organic} value={a.organic_control} />],
+    ["chemical", hasChem, <section className="space-y-2 rounded-xl border border-amber-400 bg-amber-50 p-4">
+      <p><b>{s.ingredient}:</b> {chem.active_ingredient || s.ask}</p>
+      <p><b>{s.dose}:</b> {chem.dosage_per_acre || s.ask}</p>
+      {chem.safety_notes && <p>{chem.safety_notes}</p>}
+      <p className="font-bold text-amber-900">⚠️ {s.spray}</p>
+    </section>],
+    ["prevention", has(a.prevention), <Card title={s.prevention} value={a.prevention} />],
+  ].filter(([, show]) => show);
+  const active = panels.some(([id]) => id === tab) ? tab : "overview";
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(advisoryText(result, language));
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  const button = "inline-flex min-h-12 items-center rounded-xl px-4 font-bold";
   return (
     <article id="advisory-result" className="space-y-3">
-      <div className="no-print flex flex-wrap gap-2">
-        <button type="button" onClick={() => navigator.clipboard.writeText(advisoryText(result, language))}
-          className="min-h-12 rounded-xl border px-4 font-bold">
-          📋 {te ? "సలహా కాపీ" : "Copy advisory"}
-        </button>
-        <button type="button" onClick={() => window.print()}
-          className="min-h-12 rounded-xl bg-slate-800 px-4 font-bold text-white">
-          🖨️ {te ? "ప్రింట్ / PDF" : "Print / Save PDF"}
-        </button>
+      <div className="no-print flex flex-wrap gap-2 print:hidden">
+        <button type="button" onClick={copy} className={`${button} border`}>📋 {copied ? s.copied : s.copy}</button>
+        <a href={`https://wa.me/?text=${encodeURIComponent(shareText(a, s))}`} target="_blank" rel="noopener noreferrer"
+          className={`${button} bg-green-700 text-white`}>💬 {s.share}</a>
+        <button type="button" onClick={() => window.print()} className={`${button} bg-slate-800 text-white`}>🖨️ {s.print}</button>
       </div>
-      {sections.map(([title, value]) => (
-        <section key={title} className="rounded-xl border bg-white p-4 print:break-inside-avoid">
-          <h3 className="mb-2 font-bold text-emerald-900">{title}</h3>
-          {Array.isArray(value)
-            ? <ul className="list-disc space-y-2 pl-5 leading-6">{value.map((x, i) => <li key={i}>{x}</li>)}</ul>
-            : <p className="leading-6">{value}</p>}
-        </section>
+
+      {a.escalate && (
+        <div role="alert" className="rounded-xl border-2 border-red-500 bg-red-50 p-4 text-red-900">
+          <p className="font-bold">⚠️ {s.escalate}</p>
+          <a href="tel:18001801551" className="underline">{s.call}</a>
+        </div>
+      )}
+      {a.disease_or_pest && (
+        <p className="rounded-xl border bg-white p-4">
+          <b>{s.problem}:</b> {a.disease_or_pest}
+          {a.confidence_level && <span className="block text-sm text-slate-600">{s.confidence}: {s.level[a.confidence_level] || a.confidence_level}</span>}
+        </p>
+      )}
+
+      {panels.length > 1 && (
+        <div role="tablist" className="flex gap-2 overflow-x-auto print:hidden">
+          {panels.map(([id]) => (
+            <button key={id} type="button" role="tab" aria-selected={active === id} onClick={() => setTab(id)}
+              className={`min-h-12 shrink-0 rounded-full border px-4 font-bold ${active === id ? "bg-emerald-700 text-white" : "bg-white"}`}>
+              {s[id]}
+            </button>
+          ))}
+        </div>
+      )}
+      {panels.map(([id, , body]) => (
+        <div key={id} role="tabpanel" className={`space-y-3 ${active === id ? "" : "hidden print:block"}`}>{body}</div>
       ))}
-      <p className="text-xs leading-5 text-slate-600">
-        {te
-          ? "AI సలహా నిర్ధారిత రోగ నిర్ధారణ కాదు. మందు పిచికారీకి ముందు స్థానిక వ్యవసాయ అధికారిని / AEO / ADA / KVKను సంప్రదించండి; ఉత్పత్తి లేబుల్‌ను పాటించండి."
-          : "AI advice is not a confirmed diagnosis. Consult a local agriculture officer/AEO/ADA/KVK before spraying and follow the exact product label."}
-      </p>
+
+      <Card title={s.safety} value={a.safety_note} />
+      <Card title={s.expert} value={a.expert_contact} />
+      <Card title={s.warning} value={a.confirmation_warning} />
+      <Card title={s.important} value={a.disclaimer} />
+      <p className="text-xs leading-5 text-slate-600">{s.ai}</p>
     </article>
   );
 }
