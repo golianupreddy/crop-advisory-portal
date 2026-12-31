@@ -10,7 +10,9 @@ import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
 
 from prompts import build_prompt
@@ -62,27 +64,90 @@ _geo_last_request = 0.0
 _rate_buckets: dict[str, list[float]] = defaultdict(list)
 _rate_lock = asyncio.Lock()
 
+ON_RENDER = bool(os.getenv("RENDER"))
+GLOBAL_AI_LIMIT = int(os.getenv("GLOBAL_AI_LIMIT_PER_MINUTE", "30"))
+MODEL_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT_SECONDS", "30"))
+TOTAL_TIMEOUT = float(os.getenv("GEMINI_TOTAL_TIMEOUT_SECONDS", "60"))
+MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "4096"))
+
+ERROR_MESSAGES = {
+    429: (
+        "rate_limited",
+        "Too many requests right now. Please wait a minute and try again.",
+        "ప్రస్తుతం ఎక్కువ అభ్యర్థనలు వస్తున్నాయి. దయచేసి ఒక నిమిషం ఆగి మళ్లీ ప్రయత్నించండి.",
+    ),
+    502: (
+        "ai_unavailable",
+        "We could not prepare advice. Please try again later or contact your AEO/KVK.",
+        "సలహా సిద్ధం చేయలేకపోయాము. కాసేపటి తర్వాత మళ్లీ ప్రయత్నించండి లేదా మీ AEO/KVKని సంప్రదించండి.",
+    ),
+    504: (
+        "ai_timeout",
+        "The advice took too long. Please check your network and try again.",
+        "సలహా రావడానికి ఎక్కువ సమయం పట్టింది. మీ నెట్‌వర్క్ చూసుకుని మళ్లీ ప్రయత్నించండి.",
+    ),
+}
+
+class FarmerError(Exception):
+    def __init__(self, status: int, language: str | None = None, retry_after: int | None = None):
+        self.status = status
+        self.language = language
+        self.retry_after = retry_after
+
+@app.exception_handler(FarmerError)
+async def farmer_error_handler(request: Request, exc: FarmerError):
+    code, en, te = ERROR_MESSAGES[exc.status]
+    # "detail" stays a string because the current api.js shows it directly.
+    detail = {"en": en, "te": te}.get(exc.language, f"{en} / {te}")
+    headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
+    return JSONResponse(
+        status_code=exc.status,
+        content={"detail": detail, "code": code, "message_en": en, "message_te": te},
+        headers=headers,
+    )
+
 @lru_cache
 def get_client():
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if not key:
         raise RuntimeError("GEMINI_API_KEY is not configured")
-    return genai.Client(api_key=key)
+    return genai.Client(
+        api_key=key,
+        http_options=types.HttpOptions(timeout=int(MODEL_TIMEOUT * 1000)),
+    )
 
 def configured_models() -> list[str]:
     raw = os.getenv("GEMINI_MODELS", "gemini-3.5-flash-lite")
     return [m.strip() for m in raw.split(",") if m.strip()]
 
-async def enforce_rate_limit(request: Request, bucket: str, limit: int, window: int):
-    client_ip = request.client.host if request.client else "unknown"
-    key = f"{bucket}:{client_ip}"
+def get_client_ip(request: Request) -> str:
+    # Forwarding headers are trusted only behind Render's proxy.
+    if ON_RENDER:
+        ip = request.headers.get("cf-connecting-ip", "").strip()
+        if not ip:
+            ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        if ip:
+            return ip[:64]
+    return request.client.host if request.client else "unknown"
+
+async def hit_bucket(key: str, limit: int, window: int, language: str | None):
     now = time.monotonic()
     async with _rate_lock:
+        if len(_rate_buckets) > 5000:
+            for old in [k for k, v in _rate_buckets.items() if not v or now - v[-1] > 60]:
+                del _rate_buckets[old]
         recent = [t for t in _rate_buckets[key] if now - t < window]
         if len(recent) >= limit:
-            raise HTTPException(status_code=429, detail="Too many requests. Please wait and try again.")
+            _rate_buckets[key] = recent
+            wait = int(window - (now - recent[0])) + 1 if recent else window
+            raise FarmerError(429, language, wait)
         recent.append(now)
         _rate_buckets[key] = recent
+
+async def enforce_rate_limit(
+    request: Request, bucket: str, limit: int, window: int, language: str | None = None
+):
+    await hit_bucket(f"{bucket}:{get_client_ip(request)}", limit, window, language)
 
 @app.get("/health")
 def health():
@@ -265,37 +330,56 @@ async def generate_advisory(
     if image_bytes is not None and mime_type is not None:
         contents.append(types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
 
-    errors = []
+    failed = []
+    statuses = []
+    deadline = time.monotonic() + TOTAL_TIMEOUT
     for model in configured_models():
+        remaining = deadline - time.monotonic()
+        if remaining <= 1:
+            statuses.append(504)
+            break
         try:
-            response = await asyncio.to_thread(
-                client.models.generate_content,
-                model=model,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=AdvisoryResponse,
-                    max_output_tokens=1800,
+            response = await asyncio.wait_for(
+                asyncio.to_thread(
+                    client.models.generate_content,
+                    model=model,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=AdvisoryResponse,
+                        max_output_tokens=MAX_OUTPUT_TOKENS,
+                    ),
                 ),
+                timeout=min(MODEL_TIMEOUT, remaining),
             )
-            if getattr(response, "parsed", None) is not None:
-                return AdvisoryResponse.model_validate(response.parsed)
-            if not response.text:
+            if isinstance(getattr(response, "parsed", None), AdvisoryResponse):
+                result = response.parsed
+            elif response.text:
+                result = AdvisoryResponse.model_validate_json(response.text)
+            else:
                 raise ValueError("Empty model response")
-            return AdvisoryResponse.model_validate_json(response.text)
+            if not result.summary.strip():
+                raise ValueError("Blank summary")
+            return result
+        except (asyncio.TimeoutError, httpx.TimeoutException):
+            logger.warning("Gemini model %s timed out", model)
+            statuses.append(504)
+        except genai_errors.APIError as exc:
+            logger.warning("Gemini model %s API error: %s", model, exc)
+            statuses.append(exc.code if exc.code in (429, 504) else 502)
         except Exception as exc:
             logger.warning("Gemini model %s failed: %s", model, exc)
-            errors.append(model)
+            statuses.append(502)
+        failed.append(model)
 
-    logger.error("All configured Gemini models failed: %s", errors)
-    raise HTTPException(
-        status_code=502,
-        detail="The advisory could not be generated. Please retry later or consult a local agriculture officer.",
-    )
+    logger.error("All configured Gemini models failed: %s", failed)
+    last = statuses[-1] if statuses else 502
+    raise FarmerError(last, data.language, 60 if last == 429 else None)
 
 @app.post("/api/advisory", response_model=AdvisoryResponse)
 async def text_advisory(request: Request, data: AdvisoryRequest):
-    await enforce_rate_limit(request, "advisory", 10, 60)
+    await enforce_rate_limit(request, "advisory", 10, 60, data.language)
+    await hit_bucket("global:ai", GLOBAL_AI_LIMIT, 60, data.language)
     return await generate_advisory(data)
 
 def image_signature_matches(data: bytes, mime_type: str) -> bool:
@@ -340,6 +424,7 @@ async def vision_advisory(
     if not image_bytes or not image_signature_matches(image_bytes, mime_type):
         raise HTTPException(status_code=415, detail="Image content does not match an accepted image format.")
 
+    await hit_bucket("global:ai", GLOBAL_AI_LIMIT, 60, data.language)
     result = await generate_advisory(data, image_bytes, mime_type)
     if result.visual_observations is None:
         result.visual_observations = []
@@ -353,5 +438,3 @@ async def vision_advisory(
             "Confirm with a local AEO/ADA/KVK or qualified agronomist before chemical spraying."
         )
     return result
-
-
