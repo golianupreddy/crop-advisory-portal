@@ -1,4 +1,3 @@
-from db import database
 import json
 import logging
 import re
@@ -8,12 +7,11 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from db import database
 
 logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api", tags=["persistence"])
 
-
-# Strip likely image/blob fields before storage. Uploaded images should be
-# stored separately with explicit consent and an access-controlled object store.
 IMAGE_KEY_PATTERN = re.compile(
     r"(image|photo|picture|thumbnail|base64|dataurl|data_url|blob)",
     re.IGNORECASE,
@@ -42,7 +40,6 @@ def sanitize_payload(value: Any, key: str = "") -> Any:
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
 
-    # Avoid attempting to serialize arbitrary Python objects.
     return str(value)
 
 
@@ -148,14 +145,7 @@ async def list_advisories(
             ORDER BY created_at DESC
             LIMIT %s OFFSET %s
             """,
-            (
-                crop,
-                crop,
-                district,
-                district,
-                limit,
-                offset,
-            ),
+            (crop, crop, district, district, limit, offset),
         )
 
         data = []
