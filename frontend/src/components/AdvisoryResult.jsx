@@ -1,6 +1,8 @@
 ﻿import { useEffect, useState } from "react";
 import { normalizeAdvisory } from "../format";
 import { UI } from "../i18n";
+import { findIssue, cropLabel } from "../data/diseaseLibrary";
+import { IssueDetail } from "./DiseaseLibrary";
 
 const L = {
   en: { overview: "Overview", symptoms: "Symptoms", organic: "Organic / Bio", chemical: "Chemical", prevention: "Prevention",
@@ -53,19 +55,20 @@ function shareText(a, s) {
   ].filter(Boolean).join("\n\n");
 }
 
-function Card({ title, value }) {
+function Card({ title, value, steps = false }) {
+  const ListTag = steps ? "ol" : "ul";
   if (!has(value)) return null;
   return (
     <section className="rounded-xl border bg-white p-4 print:break-inside-avoid">
       <h3 className="mb-2 font-bold text-emerald-900">{title}</h3>
       {Array.isArray(value)
-        ? <ul className="list-disc space-y-2 pl-5 leading-6">{value.map((x, i) => <li key={i}>{x}</li>)}</ul>
-        : <p className="leading-6">{value}</p>}
+        ? <ListTag className={`${steps ? "list-decimal" : "list-disc"} space-y-2 pl-5 leading-6`}>{value.map((x, i) => <li key={i}>{x}</li>)}</ListTag>
+        : <p className="whitespace-pre-line leading-6">{value}</p>}
     </section>
   );
 }
 
-export default function AdvisoryResult({ result, language = "en" }) {
+export default function AdvisoryResult({ result, language = "en", crop = "" }) {
   const [tab, setTab] = useState("overview");
   const [copied, setCopied] = useState(false);
   useEffect(() => { setTab("overview"); setCopied(false); }, [result]);
@@ -74,6 +77,12 @@ export default function AdvisoryResult({ result, language = "en" }) {
   const s = L[language] || L.en;
   const a = normalizeAdvisory(result, UI[language]);
   const chem = a.chemical_control;
+  // Curated table match. Chemical ingredients are hidden when confidence is low.
+  const curated = a.disease_or_pest ? findIssue(a.disease_or_pest, crop) : null;
+  const curatedText = {
+    en: { title: "Curated guidance", from: "Matched in the offline library" },
+    te: { title: "నిర్ధారిత మార్గదర్శకం", from: "ఆఫ్‌లైన్ గ్రంథాలయంలో సరిపోలింది" },
+  }[language === "te" ? "te" : "en"];
   const hasChem = Object.values(chem).some(Boolean) || Boolean(result.chemical_control);
 
   const panels = [
@@ -87,15 +96,15 @@ export default function AdvisoryResult({ result, language = "en" }) {
       <Card title={s.fertilizer} value={a.fertilizer_notes} />
       <Card title={s.limits} value={a.image_limitations} />
     </>],
-    ["symptoms", has(a.symptoms), <Card title={s.symptoms} value={a.symptoms} />],
-    ["organic", has(a.organic_control), <Card title={s.organic} value={a.organic_control} />],
+    ["symptoms", has(a.symptoms), <Card steps title={s.symptoms} value={a.symptoms} />],
+    ["organic", has(a.organic_control), <Card steps title={s.organic} value={a.organic_control} />],
     ["chemical", hasChem, <section className="space-y-2 rounded-xl border border-amber-400 bg-amber-50 p-4">
       <p><b>{s.ingredient}:</b> {chem.active_ingredient || s.ask}</p>
       <p><b>{s.dose}:</b> {chem.dosage_per_acre || s.ask}</p>
       {chem.safety_notes && <p>{chem.safety_notes}</p>}
       <p className="font-bold text-amber-900">⚠️ {s.spray}</p>
     </section>],
-    ["prevention", has(a.prevention), <Card title={s.prevention} value={a.prevention} />],
+    ["prevention", has(a.prevention), <Card steps title={s.prevention} value={a.prevention} />],
   ].filter(([, show]) => show);
   const active = panels.some(([id]) => id === tab) ? tab : "overview";
 
@@ -129,6 +138,18 @@ export default function AdvisoryResult({ result, language = "en" }) {
           <b>{s.problem}:</b> {a.disease_or_pest}
           {a.confidence_level && <span className="block text-sm text-slate-600">{s.confidence}: {s.level[a.confidence_level] || a.confidence_level}</span>}
         </p>
+      )}
+
+      {curated && (
+        <details className="rounded-xl border-2 border-emerald-600 bg-emerald-50 p-4">
+          <summary className="cursor-pointer font-bold text-emerald-900">
+            📖 {curatedText.title}: {language === "te" ? curated.name_te : curated.name_en}
+            <span className="block text-sm font-normal text-slate-600">{curatedText.from} · {cropLabel(curated.cropId, language)}</span>
+          </summary>
+          <div className="mt-3">
+            <IssueDetail issue={curated} language={language} showChemical={a.confidence_level !== "low"} />
+          </div>
+        </details>
       )}
 
       {panels.length > 1 && (

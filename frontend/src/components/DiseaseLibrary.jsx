@@ -1,140 +1,111 @@
 import { useMemo, useState } from "react";
-import {
-  diseaseLibrary,
-  diseaseLibraryDisclaimer
-} from "../data/diseaseLibrary";
+import { ISSUES, LIBRARY_CROPS, SAFETY, cropLabel, searchIssues } from "../data/diseaseLibrary";
 
-const crops = [
-  { en: "All crops", te: "అన్ని పంటలు" },
-  { en: "Paddy", te: "వరి" },
-  { en: "Cotton", te: "పత్తి" },
-  { en: "Maize", te: "మొక్కజొన్న" },
-  { en: "Chilli", te: "మిరప" },
-  { en: "Mango", te: "మామిడి" }
-];
+const L = {
+  en: { title: "Disease and pest library", search: "Search by name, crop or symptom", all: "All crops", anyType: "All types",
+    disease: "Disease", pest: "Pest", deficiency: "Nutrient problem", symptoms: "What you see", organic: "Organic / cultural steps",
+    fertilizer: "Fertilizer and nutrients", prevention: "Prevention", chemical: "Chemical active ingredients (options only)",
+    label: "No dose is shown here. Use the product label and your AEO/KVK for product, dose and timing.", safety: "Safety",
+    none: "Nothing found. Try another word, or ask your AEO/KVK.", noChem: "No chemical recommended here.", count: "entries",
+    offline: "Works offline. General reference, not a diagnosis." },
+  te: { title: "తెగుళ్లు, పురుగుల గ్రంథాలయం", search: "పేరు, పంట లేదా లక్షణం ద్వారా వెతకండి", all: "అన్ని పంటలు", anyType: "అన్ని రకాలు",
+    disease: "తెగులు", pest: "పురుగు", deficiency: "పోషక లోపం", symptoms: "మీకు కనిపించేవి", organic: "సేంద్రియ / సస్యరక్షణ చర్యలు",
+    fertilizer: "ఎరువులు, పోషకాలు", prevention: "నివారణ", chemical: "రసాయన క్రియాశీల పదార్థాలు (ఎంపికలు మాత్రమే)",
+    label: "ఇక్కడ మోతాదు ఇవ్వలేదు. మందు, మోతాదు, సమయం కోసం లేబుల్, మీ AEO/KVK ను అనుసరించండి.", safety: "భద్రత",
+    none: "ఏమీ దొరకలేదు. మరో పదం ప్రయత్నించండి, లేదా AEO/KVK ను అడగండి.", noChem: "ఇక్కడ రసాయనం సిఫార్సు లేదు.", count: "అంశాలు",
+    offline: "ఇంటర్నెట్ లేకుండా పనిచేస్తుంది. సాధారణ సమాచారం మాత్రమే, నిర్ధారణ కాదు." },
+};
+
+function Block({ title, items, ordered }) {
+  if (!items || !items.length) return null;
+  const Tag = ordered ? "ol" : "ul";
+  return (
+    <div>
+      <h4 className="mb-1 font-bold text-emerald-900">{title}</h4>
+      <Tag className={`${ordered ? "list-decimal" : "list-disc"} space-y-1 pl-5 leading-6`}>
+        {items.map((x, i) => <li key={i}>{x}</li>)}
+      </Tag>
+    </div>
+  );
+}
+
+// Shared by the library and the advisory result.
+export function IssueDetail({ issue, language = "en", showChemical = true }) {
+  const lang = language === "te" ? "te" : "en";
+  const t = L[lang];
+  const ing = issue.chemical?.ingredients || [];
+  const note = issue.chemical?.[`note_${lang}`];
+  return (
+    <div className="space-y-3">
+      <Block ordered title={t.symptoms} items={issue.symptoms[lang]} />
+      <Block ordered title={t.organic} items={issue.organic_control[lang]} />
+      <Block title={t.fertilizer} items={issue.fertilizer_notes[lang]} />
+      <Block title={t.prevention} items={issue.prevention[lang]} />
+      {showChemical && (
+        <div className="rounded-xl border border-amber-400 bg-amber-50 p-3">
+          <h4 className="mb-1 font-bold text-amber-900">{t.chemical}</h4>
+          {ing.length ? <ul className="list-disc space-y-1 pl-5">{ing.map((x) => <li key={x}>{x}</li>)}</ul> : <p>{t.noChem}</p>}
+          {note && <p className="mt-2">{note}</p>}
+          <p className="mt-2 text-sm font-semibold text-amber-900">⚠️ {t.label}</p>
+        </div>
+      )}
+      <Block title={t.safety} items={SAFETY[lang]} />
+    </div>
+  );
+}
 
 export default function DiseaseLibrary({ language = "en" }) {
-  const isTe = language === "te";
-  const [selectedCrop, setSelectedCrop] = useState("All crops");
+  const lang = language === "te" ? "te" : "en";
+  const t = L[lang];
   const [query, setQuery] = useState("");
-
-  const visibleCards = useMemo(() => {
-    const normalizedQuery = query.trim().toLocaleLowerCase();
-
-    return diseaseLibrary.filter((item) => {
-      const matchesCrop =
-        selectedCrop === "All crops" || item.crop === selectedCrop;
-
-      const searchableText = [
-        item.crop,
-        item.cropTe,
-        item.name,
-        item.nameTe,
-        ...item.signs,
-        ...item.signsTe
-      ]
-        .join(" ")
-        .toLocaleLowerCase();
-
-      return matchesCrop && searchableText.includes(normalizedQuery);
-    });
-  }, [selectedCrop, query]);
+  const [crop, setCrop] = useState("");
+  const [type, setType] = useState("");
+  const [open, setOpen] = useState(null);
+  const results = useMemo(() => searchIssues(query, crop, type), [query, crop, type]);
+  const chip = (on) => `min-h-11 shrink-0 rounded-full border px-4 text-sm font-semibold ${on ? "bg-emerald-700 text-white" : "bg-white"}`;
 
   return (
-    <section className="mx-auto w-full max-w-5xl px-4 py-5">
-      <div className="mb-4">
-        <h2 className="text-xl font-bold text-slate-900">
-          {isTe ? "పంట సమస్యల త్వరిత సూచిక" : "Crop problem quick guide"}
-        </h2>
-        <p className="mt-1 text-sm text-slate-600">
-          {isTe
-            ? "సాధారణ లక్షణాలను పోల్చండి; ఇవి నిర్ధారణలు కావు."
-            : "Compare common signs; these cards are not diagnoses."}
-        </p>
+    <section className="mx-auto my-6 max-w-3xl space-y-3 px-4 print:hidden">
+      <div className="space-y-3 rounded-2xl border bg-white p-4 shadow-sm">
+        <h2 className="text-lg font-bold text-emerald-900">📖 {t.title}</h2>
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.search} aria-label={t.search}
+          className="min-h-12 w-full rounded-xl border p-3" />
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          <button type="button" className={chip(!crop)} onClick={() => setCrop("")}>{t.all}</button>
+          {LIBRARY_CROPS.map((id) => (
+            <button key={id} type="button" className={chip(crop === id)} onClick={() => setCrop(id)}>{cropLabel(id, lang)}</button>
+          ))}
+        </div>
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          <button type="button" className={chip(!type)} onClick={() => setType("")}>{t.anyType}</button>
+          {["disease", "pest", "deficiency"].map((k) => (
+            <button key={k} type="button" className={chip(type === k)} onClick={() => setType(k)}>{t[k]}</button>
+          ))}
+        </div>
+        <p className="text-xs text-slate-600">{results.length}/{ISSUES.length} {t.count} · {t.offline}</p>
+
+        {results.length === 0 && <p role="status">{t.none}</p>}
+        <ul className="space-y-2">
+          {results.map((i) => {
+            const isOpen = open === i.id;
+            return (
+              <li key={i.id} className="rounded-xl border">
+                <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : i.id)}
+                  className="flex min-h-14 w-full items-center justify-between gap-2 p-3 text-left">
+                  <span>
+                    <span className="block font-bold">{lang === "te" ? i.name_te : i.name_en}</span>
+                    <span className="block text-sm text-slate-600">
+                      {cropLabel(i.cropId, lang)} · {t[i.type]}{lang === "te" ? "" : ""}
+                    </span>
+                  </span>
+                  <span aria-hidden="true">{isOpen ? "▲" : "▼"}</span>
+                </button>
+                {isOpen && <div className="border-t p-3"><IssueDetail issue={i} language={lang} /></div>}
+              </li>
+            );
+          })}
+        </ul>
       </div>
-
-      <label className="mb-3 block">
-        <span className="sr-only">
-          {isTe ? "పంట లేదా సమస్య వెతకండి" : "Search crop or problem"}
-        </span>
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={
-            isTe ? "పంట లేదా సమస్య వెతకండి…" : "Search crop or problem…"
-          }
-          className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-green-700 focus:ring-2 focus:ring-green-200"
-        />
-      </label>
-
-      <div className="mb-4 flex gap-2 overflow-x-auto pb-2" role="group">
-        {crops.map((crop) => {
-          const active = crop.en === selectedCrop;
-          return (
-            <button
-              key={crop.en}
-              type="button"
-              onClick={() => setSelectedCrop(crop.en)}
-              aria-pressed={active}
-              className={`shrink-0 rounded-full border px-3 py-2 text-sm ${
-                active
-                  ? "border-green-800 bg-green-800 text-white"
-                  : "border-slate-300 bg-white text-slate-800"
-              }`}
-            >
-              {isTe ? crop.te : crop.en}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        {visibleCards.map((item) => (
-          <article
-            key={item.id}
-            className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
-          >
-            <div className="mb-2 flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-900">
-                {isTe ? item.cropTe : item.crop}
-              </span>
-              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700">
-                {isTe ? item.categoryTe : item.category}
-              </span>
-            </div>
-
-            <h3 className="text-base font-bold text-slate-900">
-              {isTe ? item.nameTe : item.name}
-            </h3>
-
-            <h4 className="mt-3 text-sm font-semibold text-slate-800">
-              {isTe ? "సాధారణంగా కనిపించే సూచనలు" : "Common signs to look for"}
-            </h4>
-            <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-slate-700">
-              {(isTe ? item.signsTe : item.signs).map((sign) => (
-                <li key={sign}>{sign}</li>
-              ))}
-            </ul>
-
-            <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
-              <span className="font-semibold">
-                {isTe ? "ఏమి పరిశీలించాలి: " : "What to check: "}
-              </span>
-              {isTe ? item.checkTe : item.check}
-            </p>
-          </article>
-        ))}
-      </div>
-
-      {visibleCards.length === 0 && (
-        <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-700">
-          {isTe ? "సరిపోలిన కార్డులు లేవు." : "No matching cards found."}
-        </p>
-      )}
-
-      <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
-        {isTe ? diseaseLibraryDisclaimer.te : diseaseLibraryDisclaimer.en}
-      </p>
     </section>
   );
 }
