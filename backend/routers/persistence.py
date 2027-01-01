@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from backend.db import database
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/api", tags=["persistence"])
+
 
 # Strip likely image/blob fields before storage. Uploaded images should be
 # stored separately with explicit consent and an access-controlled object store.
