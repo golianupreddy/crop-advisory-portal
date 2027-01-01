@@ -1,66 +1,85 @@
-﻿export const cropCategories = [
-  {
-    id: "Grains", en: "Grains", te: "ధాన్య పంటలు",
-    crops: [
-      { id: "paddy", en: "Paddy / Rice", te: "వరి", keywords: "rice paddy వరి mpr jsr" },
-      { id: "maize", en: "Maize", te: "మొక్కజొన్న", keywords: "corn maize మొక్కజొన్న" },
-      { id: "sorghum", en: "Sorghum / Jowar", te: "జొన్న", keywords: "jowar sorghum జొన్న" },
-      { id: "millet", en: "Pearl millet / Bajra", te: "సజ్జ", keywords: "bajra millet సజ్జ" },
-    ],
-  },
-  {
-    id: "Commercial", en: "Commercial", te: "వాణిజ్య పంటలు",
-    crops: [
-      { id: "cotton", en: "Cotton", te: "పత్తి", keywords: "cotton పత్తి" },
-      { id: "sugarcane", en: "Sugarcane", te: "చెరకు", keywords: "sugarcane చెరకు" },
-      { id: "soybean", en: "Soybean", te: "సోయాబీన్", keywords: "soybean సోయాబీన్" },
-    ],
-  },
-  {
-    id: "Pulses & Oilseeds", en: "Pulses & Oilseeds", te: "పప్పు & నూనెగింజల పంటలు",
-    crops: [
-      { id: "redgram", en: "Red gram / Pigeon pea", te: "కందులు", keywords: "toor pigeon pea red gram కందులు" },
-      { id: "greengram", en: "Green gram / Mung bean", te: "పెసలు", keywords: "mung green gram పెసలు" },
-      { id: "blackgram", en: "Black gram / Urad", te: "మినుములు", keywords: "urad black gram మినుములు" },
-      { id: "chickpea", en: "Chickpea / Bengal gram", te: "శనగలు", keywords: "chickpea bengal gram శనగలు" },
-      { id: "groundnut", en: "Groundnut", te: "వేరుశనగ", keywords: "peanut groundnut వేరుశనగ" },
-      { id: "sesame", en: "Sesame", te: "నువ్వులు", keywords: "sesame నువ్వులు" },
-      { id: "sunflower", en: "Sunflower", te: "పొద్దుతిరుగుడు", keywords: "sunflower పొద్దుతిరుగుడు" },
-    ],
-  },
-  {
-    id: "Fruits", en: "Fruits", te: "పండ్ల తోటలు",
-    crops: [
-      { id: "sweet-orange", en: "Sweet Orange / Mosambi / Battai", te: "బత్తాయి (Sweet Orange)", keywords: "mosambi sweet orange battai బత్తాయి" },
-      { id: "mango", en: "Mango", te: "మామిడి", keywords: "mango మామిడి" },
-      { id: "banana", en: "Banana", te: "అరటి", keywords: "banana అరటి" },
-      { id: "guava", en: "Guava", te: "జామ", keywords: "guava జామ" },
-      { id: "papaya", en: "Papaya", te: "బొప్పాయి", keywords: "papaya బొప్పాయి" },
-      { id: "pomegranate", en: "Pomegranate", te: "దానిమ్మ", keywords: "pomegranate దానిమ్మ" },
-      { id: "grapes", en: "Grapes", te: "ద్రాక్ష", keywords: "grapes ద్రాక్ష" },
-      { id: "watermelon", en: "Watermelon", te: "పుచ్చకాయ", keywords: "watermelon పుచ్చకాయ" },
-    ],
-  },
-  {
-    id: "Vegetables", en: "Vegetables", te: "కూరగాయలు",
-    crops: [
-      { id: "tomato", en: "Tomato", te: "టమాటా", keywords: "tomato టమాటా" },
-      { id: "chilli", en: "Chilli", te: "మిరప", keywords: "chilli pepper మిరప" },
-      { id: "brinjal", en: "Brinjal / Eggplant", te: "వంకాయ", keywords: "brinjal eggplant వంకాయ" },
-      { id: "okra", en: "Okra / Lady's finger", te: "బెండకాయ", keywords: "okra lady finger బెండకాయ" },
-      { id: "onion", en: "Onion", te: "ఉల్లిపాయ", keywords: "onion ఉల్లిపాయ" },
-      { id: "cucurbits", en: "Cucurbits (pumpkin, gourds)", te: "గుమ్మడి / దోస జాతులు", keywords: "pumpkin cucumber gourds" },
-      { id: "leafy", en: "Leafy vegetables", te: "ఆకుకూరలు", keywords: "leafy greens spinach ఆకుకూరలు" },
-    ],
-  },
-  {
-    id: "Spices", en: "Spices", te: "సుగంధ ద్రవ్యాలు",
-    crops: [
-      { id: "turmeric", en: "Turmeric", te: "పసుపు", keywords: "turmeric పసుపు" },
-      { id: "ginger", en: "Ginger", te: "అల్లం", keywords: "ginger అల్లం" },
-      { id: "coriander", en: "Coriander", te: "ధనియాలు", keywords: "coriander ధనియాలు" },
-    ],
-  },
+﻿// Saved advisories store the English name, so never rename existing crops.
+const parse = (rows) => rows.split("\n").map((row) => {
+  const [id, en, te, keywords] = row.split("|");
+  return { id, en, te, keywords };
+});
+
+export const cropCategories = [
+  { id: "Grains", en: "Grains", te: "ధాన్య పంటలు", crops: parse(`paddy|Paddy / Rice|వరి|vari dhan mpr jsr
+maize|Maize|మొక్కజొన్న|corn mokkajonna
+sorghum|Sorghum / Jowar|జొన్న|jonna
+millet|Pearl millet / Bajra|సజ్జ|sajja
+ragi|Finger millet / Ragi|రాగులు|ragulu
+wheat|Wheat|గోధుమ|godhuma gehu`) },
+  { id: "Commercial", en: "Commercial", te: "వాణిజ్య పంటలు", crops: parse(`cotton|Cotton|పత్తి|patti kapas
+sugarcane|Sugarcane|చెరకు|cheraku
+tobacco|Tobacco|పొగాకు|pogaku
+castor|Castor|ఆముదం|amudam
+oilpalm|Oil palm|ఆయిల్ పామ్|palm oil
+coconut|Coconut|కొబ్బరి|kobbari`) },
+  { id: "Pulses & Oilseeds", en: "Pulses & Oilseeds", te: "పప్పు & నూనెగింజల పంటలు", crops: parse(`soybean|Soybean|సోయాబీన్|soya
+redgram|Red gram / Pigeon pea|కందులు|toor tur kandi
+greengram|Green gram / Mung bean|పెసలు|moong pesalu
+blackgram|Black gram / Urad|మినుములు|minumulu
+chickpea|Chickpea / Bengal gram|శనగలు|chana senagalu
+groundnut|Groundnut|వేరుశనగ|peanut verusenaga
+sesame|Sesame|నువ్వులు|til nuvvulu
+sunflower|Sunflower|పొద్దుతిరుగుడు|poddutirugudu
+safflower|Safflower|కుసుమ|kusuma kardi
+mustard|Mustard|ఆవాలు|avalu sarson`) },
+  { id: "Fruits", en: "Fruits", te: "పండ్ల తోటలు", crops: parse(`mango|Mango|మామిడి|mamidi
+sweet-orange|Sweet Orange / Mosambi / Battai|బత్తాయి (Sweet Orange)|mosambi battai
+banana|Banana|అరటి|arati
+guava|Guava|జామ|jama
+papaya|Papaya|బొప్పాయి|boppayi
+pomegranate|Pomegranate|దానిమ్మ|danimma anar
+grapes|Grapes|ద్రాక్ష|draksha
+watermelon|Watermelon|పుచ్చకాయ|puchakaya
+muskmelon|Muskmelon|ఖర్బూజ|kharbuja
+sapota|Sapota / Chikoo|సపోటా|chiku
+custard-apple|Custard apple|సీతాఫలం|sitaphal seethaphalam
+dragon-fruit|Dragon fruit|డ్రాగన్ ఫ్రూట్|kamalam pitaya
+lemon|Lemon / Lime|నిమ్మ|nimma citrus
+jackfruit|Jackfruit|పనస|panasa
+fig|Fig|అంజీర్|anjeer
+apple|Apple|ఆపిల్|seb
+ber|Ber|రేగు|regu jujube`) },
+  { id: "Vegetables", en: "Vegetables", te: "కూరగాయలు", crops: parse(`tomato|Tomato|టమాటా|tamata
+chilli|Chilli|మిరప|mirchi mirapa pepper
+brinjal|Brinjal / Eggplant|వంకాయ|vankaya
+okra|Okra / Lady's finger|బెండకాయ|bhindi bendakaya
+onion|Onion|ఉల్లిపాయ|ulli
+potato|Potato|బంగాళాదుంప|aloo alugadda ఆలుగడ్డ
+cabbage|Cabbage|క్యాబేజీ|gobi
+cauliflower|Cauliflower|కాలీఫ్లవర్|gobi
+carrot|Carrot|క్యారెట్|gajar
+beetroot|Beetroot|బీట్‌రూట్|beet
+radish|Radish|ముల్లంగి|mullangi
+ridge-gourd|Ridge gourd|బీరకాయ|beerakaya
+bottle-gourd|Bottle gourd|సొరకాయ|sorakaya anapakaya
+bitter-gourd|Bitter gourd|కాకరకాయ|kakarakaya karela
+snake-gourd|Snake gourd|పొట్లకాయ|potlakaya
+pumpkin|Pumpkin|గుమ్మడికాయ|gummadi
+cucumber|Cucumber|దోసకాయ|keera dosakaya
+french-beans|French beans|ఫ్రెంచ్ బీన్స్|beans
+cluster-beans|Cluster beans|గోరుచిక్కుడు|guar goruchikkudu
+field-beans|Field beans|చిక్కుడు|chikkudu dolichos
+cowpea|Cowpea|అలసంద|bobbarlu alasanda బొబ్బర్లు
+drumstick|Drumstick|మునగకాయ|munagakaya moringa
+spinach|Spinach / Palak|పాలకూర|palakura
+amaranthus|Amaranthus|తోటకూర|thotakura
+gongura|Sorrel leaves / Gongura|గోంగూర|gongura
+mint|Mint|పుదీనా|pudina
+curry-leaves|Curry leaves|కరివేపాకు|karivepaku
+cucurbits|Cucurbits (pumpkin, gourds)|గుమ్మడి / దోస జాతులు|gourds
+leafy|Leafy vegetables|ఆకుకూరలు|greens`) },
+  { id: "Spices", en: "Spices", te: "సుగంధ ద్రవ్యాలు", crops: parse(`turmeric|Turmeric|పసుపు|pasupu haldi
+ginger|Ginger|అల్లం|allam
+garlic|Garlic|వెల్లుల్లి|vellulli
+coriander|Coriander|ధనియాలు|kothimeera dhaniya కొత్తిమీర`) },
+  { id: "Flowers", en: "Flowers", te: "పూల పంటలు", crops: parse(`marigold|Marigold|బంతి|banthi
+jasmine|Jasmine|మల్లె|malle
+chrysanthemum|Chrysanthemum|చామంతి|chamanthi`) },
   { id: "Other", en: "Other", te: "ఇతర పంట", crops: [] },
 ];
 

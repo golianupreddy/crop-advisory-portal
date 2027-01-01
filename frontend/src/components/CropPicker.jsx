@@ -17,7 +17,8 @@ export default function CropPicker({ language = "en", value, onChange }) {
       list = all.filter(c => c.category === category);
     }
     if (!query) return list;
-    return list.filter(c =>
+    // A search looks through every crop, not only the selected tab.
+    return all.filter(c =>
       `${c.en} ${c.te} ${c.keywords}`.toLowerCase().includes(query)
     );
   }, [category, search, all]);

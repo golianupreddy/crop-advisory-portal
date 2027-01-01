@@ -63,6 +63,16 @@ Fill every field that applies. Rules for the diagnosis fields:
   Always leave dosage_per_acre empty. Put protective-gear and label advice in
   safety_notes. Never name a banned or restricted pesticide.
 - fertilizer_notes: general guidance without quantities.
+STEP-BY-STEP RULES:
+- symptoms: what to check today, one check per item, including where on the
+  plant to look and what would point to a different cause.
+- organic_control and prevention: ordered actions, one per item, saying what
+  to do, when to do or repeat it, and what to avoid. For any bought product,
+  say to follow its label; do not state quantities or mixing rates.
+- fertilizer_notes: up to four short numbered lines separated by newlines
+  (check, action, review date, what to avoid), without quantities.
+- At most 5 items per list, one or two short sentences each.
+- Write every value in the requested language, except confidence_level.
 Use concise, practical list items. Include low-risk observation and integrated pest
 management steps. Do not invent observations, weather, product registrations, or
 label doses. If information is insufficient, say what to inspect next.
