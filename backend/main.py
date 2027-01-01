@@ -3,6 +3,7 @@ import logging
 import os
 import time
 from collections import defaultdict
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from typing import Annotated
 
@@ -15,7 +16,9 @@ from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
 
+from db.database import close_database, open_database
 from prompts import build_prompt
+from routers.persistence import router as persistence_router
 from schemas import (
     AdvisoryRequest,
     AdvisoryResponse,
@@ -27,7 +30,17 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("crop-advisory")
 
-app = FastAPI(title="Telangana Crop Advisory", version="2.0.0")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await open_database()
+    try:
+        yield
+    finally:
+        await close_database()
+
+
+app = FastAPI(title="Telangana Crop Advisory", version="2.0.0", lifespan=lifespan)
 
 origins_raw = os.getenv("ALLOWED_ORIGINS", "*").strip()
 origins = ["*"] if origins_raw == "*" else [
@@ -42,6 +55,8 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
+
+app.include_router(persistence_router)
 
 MAX_IMAGE_BYTES = max(64_000, int(os.getenv("MAX_IMAGE_BYTES", "4000000")))
 NOMINATIM_BASE_URL = os.getenv(
@@ -88,16 +103,17 @@ ERROR_MESSAGES = {
     ),
 }
 
+
 class FarmerError(Exception):
     def __init__(self, status: int, language: str | None = None, retry_after: int | None = None):
         self.status = status
         self.language = language
         self.retry_after = retry_after
 
+
 @app.exception_handler(FarmerError)
 async def farmer_error_handler(request: Request, exc: FarmerError):
     code, en, te = ERROR_MESSAGES[exc.status]
-    # "detail" stays a string because the current api.js shows it directly.
     detail = {"en": en, "te": te}.get(exc.language, f"{en} / {te}")
     headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
     return JSONResponse(
@@ -105,6 +121,7 @@ async def farmer_error_handler(request: Request, exc: FarmerError):
         content={"detail": detail, "code": code, "message_en": en, "message_te": te},
         headers=headers,
     )
+
 
 @lru_cache
 def get_client():
@@ -116,12 +133,13 @@ def get_client():
         http_options=types.HttpOptions(timeout=int(MODEL_TIMEOUT * 1000)),
     )
 
+
 def configured_models() -> list[str]:
     raw = os.getenv("GEMINI_MODELS", "gemini-3.5-flash-lite")
     return [m.strip() for m in raw.split(",") if m.strip()]
 
+
 def get_client_ip(request: Request) -> str:
-    # Forwarding headers are trusted only behind Render's proxy.
     if ON_RENDER:
         ip = request.headers.get("cf-connecting-ip", "").strip()
         if not ip:
@@ -129,6 +147,7 @@ def get_client_ip(request: Request) -> str:
         if ip:
             return ip[:64]
     return request.client.host if request.client else "unknown"
+
 
 async def hit_bucket(key: str, limit: int, window: int, language: str | None):
     now = time.monotonic()
@@ -144,10 +163,12 @@ async def hit_bucket(key: str, limit: int, window: int, language: str | None):
         recent.append(now)
         _rate_buckets[key] = recent
 
+
 async def enforce_rate_limit(
     request: Request, bucket: str, limit: int, window: int, language: str | None = None
 ):
     await hit_bucket(f"{bucket}:{get_client_ip(request)}", limit, window, language)
+
 
 @app.get("/health")
 def health():
@@ -157,9 +178,11 @@ def health():
         "ai_configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
     }
 
+
 def valid_coordinates(latitude: float, longitude: float) -> None:
     if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
         raise HTTPException(status_code=422, detail="Invalid coordinates.")
+
 
 def normalize_location(address: dict, display_name: str | None) -> dict:
     village = (
@@ -188,6 +211,7 @@ def normalize_location(address: dict, display_name: str | None) -> dict:
         display_name=display_name,
         attribution=OSM_ATTRIBUTION,
     ).model_dump()
+
 
 @app.get("/api/location/reverse", response_model=ReverseGeocodeResponse)
 async def reverse_geocode(
@@ -274,6 +298,7 @@ async def reverse_geocode(
                 logger.warning("BigDataCloud fallback failed: %r", fb_exc)
                 return ReverseGeocodeResponse(attribution=OSM_ATTRIBUTION)
 
+
 @app.get("/api/weather", response_model=WeatherResponse)
 async def get_weather(
     request: Request,
@@ -313,6 +338,7 @@ async def get_weather(
     except (httpx.HTTPError, ValueError, KeyError):
         logger.exception("Weather lookup failed")
         raise HTTPException(status_code=503, detail="Weather is temporarily unavailable.")
+
 
 async def generate_advisory(
     data: AdvisoryRequest,
@@ -376,11 +402,13 @@ async def generate_advisory(
     last = statuses[-1] if statuses else 502
     raise FarmerError(last, data.language, 60 if last == 429 else None)
 
+
 @app.post("/api/advisory", response_model=AdvisoryResponse)
 async def text_advisory(request: Request, data: AdvisoryRequest):
     await enforce_rate_limit(request, "advisory", 10, 60, data.language)
     await hit_bucket("global:ai", GLOBAL_AI_LIMIT, 60, data.language)
     return await generate_advisory(data)
+
 
 def image_signature_matches(data: bytes, mime_type: str) -> bool:
     if mime_type == "image/jpeg":
@@ -390,6 +418,7 @@ def image_signature_matches(data: bytes, mime_type: str) -> bool:
     if mime_type == "image/webp":
         return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
     return False
+
 
 async def read_limited(upload: UploadFile, limit: int) -> bytes:
     chunks = []
@@ -403,6 +432,7 @@ async def read_limited(upload: UploadFile, limit: int) -> bytes:
             raise HTTPException(status_code=413, detail="Image exceeds the upload limit.")
         chunks.append(chunk)
     return b"".join(chunks)
+
 
 @app.post("/api/advisory/vision", response_model=AdvisoryResponse)
 async def vision_advisory(
