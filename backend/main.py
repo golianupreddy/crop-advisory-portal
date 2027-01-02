@@ -313,7 +313,7 @@ async def get_weather(
     params = {
         "latitude": latitude,
         "longitude": longitude,
-        "current": "temperature_2m,relative_humidity_2m",
+        "current": "temperature_2m,relative_humidity_2m,wind_speed_10m",
         "hourly": "precipitation_probability",
         "forecast_days": 1,
         "timezone": "auto",
@@ -329,11 +329,26 @@ async def get_weather(
         body = response.json()
         current = body.get("current") or {}
         hourly = body.get("hourly") or {}
-        probability = (hourly.get("precipitation_probability") or [None])[0]
+
+        times = hourly.get("time") or []
+        probs = hourly.get("precipitation_probability") or []
+        observed_at = current.get("time") or ""
+        current_hour_prefix = observed_at[:13]  # "YYYY-MM-DDTHH"
+
+        probability = None
+        if probs:
+            start_idx = next(
+                (i for i, t in enumerate(times) if str(t).startswith(current_hour_prefix)),
+                0,
+            )
+            window = [p for p in probs[start_idx : start_idx + 3] if isinstance(p, (int, float))]
+            probability = int(max(window)) if window else None
+
         return WeatherResponse(
             temperature_c=current.get("temperature_2m"),
             relative_humidity=current.get("relative_humidity_2m"),
             precipitation_probability=probability,
+            wind_kmh=current.get("wind_speed_10m"),
             observed_at=current.get("time"),
             source="Open-Meteo model forecast",
         )
