@@ -1,8 +1,9 @@
 ﻿import { useEffect, useState } from "react";
 import { normalizeAdvisory } from "../format";
 import { UI } from "../i18n";
-import { findIssue, cropLabel } from "../data/diseaseLibrary";
+import { findIssue, cropLabel, cropIdFromName } from "../data/diseaseLibrary";
 import { IssueDetail } from "./DiseaseLibrary";
+import ToolActions from "./ToolActions";
 
 const L = {
   en: { overview: "Overview", symptoms: "Symptoms", organic: "Organic / Bio", chemical: "Chemical", prevention: "Prevention",
@@ -68,7 +69,7 @@ function Card({ title, value, steps = false }) {
   );
 }
 
-export default function AdvisoryResult({ result, language = "en", crop = "" }) {
+export default function AdvisoryResult({ result, language = "en", crop = "", onOpenTool }) {
   const [tab, setTab] = useState("overview");
   const [copied, setCopied] = useState(false);
   useEffect(() => { setTab("overview"); setCopied(false); }, [result]);
@@ -79,6 +80,9 @@ export default function AdvisoryResult({ result, language = "en", crop = "" }) {
   const chem = a.chemical_control;
   // Curated table match. Chemical ingredients are hidden when confidence is low.
   const curated = a.disease_or_pest ? findIssue(a.disease_or_pest, crop) : null;
+  // Spray shortcut only when chemical options are actually shown (never at low confidence).
+  const toolCropId = cropIdFromName(crop) || curated?.cropId || "";
+  const canSpray = a.confidence_level !== "low" && Boolean(curated?.chemical?.ingredients?.length || chem.active_ingredient);
   const curatedText = {
     en: { title: "Curated guidance", from: "Matched in the offline library" },
     te: { title: "నిర్ధారిత మార్గదర్శకం", from: "ఆఫ్‌లైన్ గ్రంథాలయంలో సరిపోలింది" },
@@ -139,6 +143,8 @@ export default function AdvisoryResult({ result, language = "en", crop = "" }) {
           {a.confidence_level && <span className="block text-sm text-slate-600">{s.confidence}: {s.level[a.confidence_level] || a.confidence_level}</span>}
         </p>
       )}
+
+      <ToolActions language={language} cropId={toolCropId} showSpray={canSpray} onOpenTool={onOpenTool} />
 
       {curated && (
         <details className="rounded-xl border-2 border-emerald-600 bg-emerald-50 p-4">

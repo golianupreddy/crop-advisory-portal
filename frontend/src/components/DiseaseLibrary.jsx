@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ISSUES, LIBRARY_CROPS, SAFETY, cropLabel, searchIssues } from "../data/diseaseLibrary";
+import ToolActions from "./ToolActions";
 
 const L = {
   en: { title: "Disease and pest library", search: "Search by name, crop or symptom", all: "All crops", anyType: "All types",
@@ -30,7 +31,7 @@ function Block({ title, items, ordered }) {
 }
 
 // Shared by the library and the advisory result.
-export function IssueDetail({ issue, language = "en", showChemical = true }) {
+export function IssueDetail({ issue, language = "en", showChemical = true, onOpenTool }) {
   const lang = language === "te" ? "te" : "en";
   const t = L[lang];
   const ing = issue.chemical?.ingredients || [];
@@ -49,12 +50,13 @@ export function IssueDetail({ issue, language = "en", showChemical = true }) {
           <p className="mt-2 text-sm font-semibold text-amber-900">⚠️ {t.label}</p>
         </div>
       )}
+      <ToolActions language={lang} cropId={issue.cropId} showSpray={showChemical && ing.length > 0} onOpenTool={onOpenTool} />
       <Block title={t.safety} items={SAFETY[lang]} />
     </div>
   );
 }
 
-export default function DiseaseLibrary({ language = "en" }) {
+export default function DiseaseLibrary({ language = "en", onOpenTool }) {
   const lang = language === "te" ? "te" : "en";
   const t = L[lang];
   const [query, setQuery] = useState("");
@@ -100,7 +102,7 @@ export default function DiseaseLibrary({ language = "en" }) {
                   </span>
                   <span aria-hidden="true">{isOpen ? "▲" : "▼"}</span>
                 </button>
-                {isOpen && <div className="border-t p-3"><IssueDetail issue={i} language={lang} /></div>}
+                {isOpen && <div className="border-t p-3"><IssueDetail issue={i} language={lang} onOpenTool={onOpenTool} /></div>}
               </li>
             );
           })}

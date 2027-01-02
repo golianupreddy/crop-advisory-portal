@@ -22,6 +22,19 @@ export default function App() {
   // One history list for the whole app. AdvisoryForm adds to it, the History tab edits it.
   const [history, setHistory] = useState(loadHistory);
   const [viewing, setViewing] = useState(null);
+  // Where the Calculator tab should open when reached from a diagnosis or the library.
+  const [calcTarget, setCalcTarget] = useState(null);
+
+  function handleTabChange(id) {
+    setCalcTarget(null); // opening the tab from the menu starts at the default
+    setActiveTab(id);
+  }
+
+  function handleOpenTool({ tab, cropId }) {
+    setCalcTarget({ tab, crop: cropId, n: Date.now() });
+    setActiveTab("calculator");
+    window.scrollTo?.({ top: 0 });
+  }
 
   function handleAdvisoryCreated(entry) {
     setHistory(addHistory(entry));
@@ -66,7 +79,7 @@ export default function App() {
       language={lang}
       onLanguageChange={setLang}
       activeTab={activeTab}
-      onTabChange={setActiveTab}
+      onTabChange={handleTabChange}
     >
       <OfflineNotice language={lang} />
 
@@ -104,10 +117,18 @@ export default function App() {
           history={history}
           onAdvisoryCreated={handleAdvisoryCreated}
           viewEntry={viewing}
+          onOpenTool={handleOpenTool}
         />
       </div>
-      {activeTab === "library" && <DiseaseLibrary language={lang} />}
-      {activeTab === "calculator" && <CalculatorHub language={lang} />}
+      {activeTab === "library" && <DiseaseLibrary language={lang} onOpenTool={handleOpenTool} />}
+      {activeTab === "calculator" && (
+        <CalculatorHub
+          key={calcTarget ? calcTarget.n : "default"}
+          language={lang}
+          initialTab={calcTarget?.tab}
+          initialCrop={calcTarget?.crop}
+        />
+      )}
       {activeTab === "history" && (
         <HistoryPanel
           language={lang}

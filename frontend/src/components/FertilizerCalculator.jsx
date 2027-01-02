@@ -52,8 +52,8 @@ export function schedule(dose, splits, area) {
   }));
 }
 
-export default function FertilizerCalculator({ language = "en", embedded = false }) {
-  const [crop, setCrop] = useState("paddy");
+export default function FertilizerCalculator({ language = "en", embedded = false, initialCrop }) {
+  const [crop, setCrop] = useState(CROPS[initialCrop] ? initialCrop : "paddy");
   const [type, setType] = useState(0);
   const [acres, setAcres] = useState("1");
   const [guntas, setGuntas] = useState("0");

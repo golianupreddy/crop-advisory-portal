@@ -26,7 +26,7 @@ const STAGES = [
 // History is owned by App (one list, one storage key), so the History tab always matches.
 // onAdvisoryCreated(entry) is called after each successful advisory.
 // viewEntry opens a saved advisory again, for example from the History tab.
-export default function AdvisoryForm({ language = "en", history = [], onAdvisoryCreated, viewEntry = null }) {
+export default function AdvisoryForm({ language = "en", history = [], onAdvisoryCreated, viewEntry = null, onOpenTool }) {
   const te = language === "te";
   const [crop, setCrop] = useState("");
   const [location, setLocation] = useState(loadLocation);
@@ -165,7 +165,7 @@ export default function AdvisoryForm({ language = "en", history = [], onAdvisory
 
       {result && (
         <div ref={resultRef} className="scroll-mt-20">
-          <AdvisoryResult result={result} language={language} crop={resultCrop} />
+          <AdvisoryResult result={result} language={language} crop={resultCrop} onOpenTool={onOpenTool} />
         </div>
       )}
 

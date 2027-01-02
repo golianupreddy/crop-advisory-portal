@@ -10,9 +10,9 @@ const TABS = [
 ];
 const TITLE = { en: "Farmer tools", te: "రైతు సాధనాలు" };
 
-export default function CalculatorHub({ language = "en" }) {
+export default function CalculatorHub({ language = "en", initialTab = "fertilizer", initialCrop }) {
   const lang = language === "te" ? "te" : "en";
-  const [tab, setTab] = useState("fertilizer");
+  const [tab, setTab] = useState(TABS.some((x) => x.id === initialTab) ? initialTab : "fertilizer");
   return (
     <section className="mx-auto my-6 max-w-3xl px-4 print:hidden">
       <div className="space-y-3 rounded-2xl border bg-white p-4 shadow-sm">
@@ -27,7 +27,7 @@ export default function CalculatorHub({ language = "en" }) {
           ))}
         </div>
         <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tool-${tab}`}>
-          {tab === "fertilizer" && <FertilizerCalculator language={lang} embedded />}
+          {tab === "fertilizer" && <FertilizerCalculator language={lang} embedded initialCrop={initialCrop} />}
           {tab === "spray" && <SprayCalculator language={lang} />}
           {tab === "profit" && <ProfitCalculator language={lang} />}
         </div>
