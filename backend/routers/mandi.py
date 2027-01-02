@@ -57,7 +57,7 @@ async def get_mandi_prices(
 ):
     limit(request, "mandi-prices", 30)
 
-    api_key = os.getenv("DATA_GOV_API_KEY")
+    api_key = (os.getenv("DATA_GOV_API_KEY") or "").strip()
     if not api_key:
         raise HTTPException(
             status_code=503,
@@ -94,10 +94,15 @@ async def get_mandi_prices(
             response = await client.get(RESOURCE_URL, params=params)
             response.raise_for_status()
             payload = response.json()
-    except (httpx.HTTPError, ValueError):
+    except httpx.HTTPStatusError as exc:
         raise HTTPException(
             status_code=502,
-            detail="Live mandi prices could not be retrieved from data.gov.in.",
+            detail=f"data.gov.in HTTP {exc.response.status_code}: {exc.response.text[:250]}",
+        )
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"data.gov.in error: {type(exc).__name__}: {exc}",
         )
 
     if not isinstance(payload, dict) or not isinstance(payload.get("records"), list):
