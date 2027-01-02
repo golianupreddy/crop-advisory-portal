@@ -76,6 +76,7 @@ ALLOWED_MIME = {
 OSM_ATTRIBUTION = "© OpenStreetMap contributors"
 
 _geo_cache: dict[tuple[float, float], tuple[float, dict]] = {}
+_weather_cache: dict[tuple[float, float], tuple[float, dict]] = {}
 _geo_lock = asyncio.Lock()
 _geo_last_request = 0.0
 _rate_buckets: dict[str, list[float]] = defaultdict(list)
@@ -310,6 +311,12 @@ async def get_weather(
     await enforce_rate_limit(request, "weather", 20, 60)
     valid_coordinates(latitude, longitude)
 
+    cache_key = (round(latitude, 2), round(longitude, 2))
+    now = time.monotonic()
+    cached = _weather_cache.get(cache_key)
+    if cached and cached[0] > now:
+        return cached[1]
+
     params = {
         "latitude": latitude,
         "longitude": longitude,
@@ -324,7 +331,7 @@ async def get_weather(
     }
     try:
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(15.0, connect=8.0),
+            timeout=httpx.Timeout(10.0, connect=6.0),
             follow_redirects=True,
         ) as client:
             response = await client.get(
@@ -340,7 +347,7 @@ async def get_weather(
         times = hourly.get("time") or []
         probs = hourly.get("precipitation_probability") or []
         observed_at = str(current.get("time") or "")
-        current_hour_prefix = observed_at[:13]  # "YYYY-MM-DDTHH"
+        current_hour_prefix = observed_at[:13]
 
         probability = None
         if probs:
@@ -351,26 +358,53 @@ async def get_weather(
             window = [p for p in probs[start_idx : start_idx + 3] if isinstance(p, (int, float))]
             probability = int(max(window)) if window else None
 
-        return WeatherResponse(
+        result = WeatherResponse(
             temperature_c=current.get("temperature_2m"),
             relative_humidity=current.get("relative_humidity_2m"),
             precipitation_probability=probability,
             wind_kmh=current.get("wind_speed_10m"),
             observed_at=current.get("time"),
             source="Open-Meteo model forecast",
-        )
-    except httpx.HTTPStatusError as exc:
-        logger.exception("Weather HTTP error")
-        raise HTTPException(
-            status_code=502,
-            detail=f"Open-Meteo HTTP {exc.response.status_code}: {exc.response.text[:200]}",
-        )
-    except (httpx.HTTPError, ValueError, KeyError) as exc:
-        logger.exception("Weather lookup failed")
-        raise HTTPException(
-            status_code=503,
-            detail=f"Weather error: {type(exc).__name__}: {exc}",
-        )
+        ).model_dump()
+        _weather_cache[cache_key] = (time.monotonic() + 1800, result)
+        return result
+    except Exception as exc:
+        logger.warning("Open-Meteo failed (%r), trying wttr.in fallback", exc)
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(12.0, connect=6.0),
+                follow_redirects=True,
+            ) as client:
+                fb = await client.get(
+                    f"https://wttr.in/{latitude},{longitude}",
+                    params={"format": "j1"},
+                    headers=headers,
+                )
+            fb.raise_for_status()
+            fb_body = fb.json()
+            cur = (fb_body.get("current_condition") or [{}])[0]
+            hourly_fb = ((fb_body.get("weather") or [{}])[0]).get("hourly") or []
+            rain_chances = [
+                int(h["chanceofrain"])
+                for h in hourly_fb
+                if str(h.get("chanceofrain", "")).isdigit()
+            ]
+            result = WeatherResponse(
+                temperature_c=float(cur["temp_C"]) if cur.get("temp_C") is not None else None,
+                relative_humidity=int(cur["humidity"]) if cur.get("humidity") is not None else None,
+                precipitation_probability=max(rain_chances) if rain_chances else None,
+                wind_kmh=float(cur["windspeedKmph"]) if cur.get("windspeedKmph") is not None else None,
+                observed_at=cur.get("localObsDateTime"),
+                source="wttr.in fallback forecast",
+            ).model_dump()
+            _weather_cache[cache_key] = (time.monotonic() + 1800, result)
+            return result
+        except Exception as fb_exc:
+            logger.exception("Weather fallback failed: %r", fb_exc)
+            raise HTTPException(
+                status_code=503,
+                detail="Weather is temporarily unavailable.",
+            )
 
 
 async def generate_advisory(
