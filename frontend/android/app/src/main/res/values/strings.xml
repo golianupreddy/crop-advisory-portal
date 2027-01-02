@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Telangana Crop Advisory</string>
+    <string name="title_activity_main">Telangana Crop Advisory</string>
+    <string name="package_name">com.golianupreddy.cropadvisory</string>
+    <string name="custom_url_scheme">com.golianupreddy.cropadvisory</string>
+</resources>
