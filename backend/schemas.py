@@ -5,6 +5,7 @@ class WeatherSnapshot(BaseModel):
     temperature_c: float | None = None
     relative_humidity: int | None = None
     precipitation_probability: int | None = None
+    wind_kmh: float | None = None
     observed_at: str | None = None
     source: str = "Open-Meteo forecast"
 
