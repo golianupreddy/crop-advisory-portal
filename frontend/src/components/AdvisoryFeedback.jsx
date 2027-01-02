@@ -37,7 +37,7 @@ export default function AdvisoryFeedback({ advisoryId, language = "en" }) {
           type="button"
           aria-pressed={choice === true}
           onClick={() => void sendFeedback(true)}
-          className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+          className="min-h-12 rounded-lg border border-slate-300 px-4 py-2 text-base"
         >
           👍 {isTe ? "అవును" : "Yes"}
         </button>
@@ -45,7 +45,7 @@ export default function AdvisoryFeedback({ advisoryId, language = "en" }) {
           type="button"
           aria-pressed={choice === false}
           onClick={() => void sendFeedback(false)}
-          className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+          className="min-h-12 rounded-lg border border-slate-300 px-4 py-2 text-base"
         >
           👎 {isTe ? "కాదు" : "No"}
         </button>

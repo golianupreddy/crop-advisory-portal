@@ -1,16 +1,30 @@
+import hmac
 import json
 import logging
+import os
 import re
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from db import database
+from ratelimit import limit
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["persistence"])
+
+MAX_PAYLOAD_BYTES = 100_000
+
+
+def require_admin(x_admin_key: str | None = Header(default=None)) -> None:
+    """The full advisory list is private. Without ADMIN_API_KEY it is switched off."""
+    expected = os.getenv("ADMIN_API_KEY", "").strip()
+    if not expected or not x_admin_key or not hmac.compare_digest(
+        x_admin_key.encode("utf-8"), expected.encode("utf-8")
+    ):
+        raise HTTPException(status_code=404, detail="Not found")
 
 IMAGE_KEY_PATTERN = re.compile(
     r"(image|photo|picture|thumbnail|base64|dataurl|data_url|blob)",
@@ -83,12 +97,14 @@ def fallback_response(data: Any = None) -> dict:
 
 
 @router.post("/advisories/save")
-async def save_advisory(body: AdvisorySaveRequest) -> dict:
-    if not database.database_available():
-        return fallback_response({"saved": False})
-
+async def save_advisory(request: Request, body: AdvisorySaveRequest) -> dict:
+    limit(request, "save", 20)
     safe_payload = sanitize_payload(body.payload)
     payload_json = json.dumps(safe_payload, ensure_ascii=False)
+    if len(payload_json.encode("utf-8")) > MAX_PAYLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Advisory is too large to save.")
+    if not database.database_available():
+        return fallback_response({"saved": False})
 
     try:
         row = await database.fetch_one(
@@ -124,7 +140,7 @@ async def save_advisory(body: AdvisorySaveRequest) -> dict:
         return fallback_response({"saved": False})
 
 
-@router.get("/advisories")
+@router.get("/advisories", dependencies=[Depends(require_admin)])
 async def list_advisories(
     crop: str | None = Query(default=None, max_length=100),
     district: str | None = Query(default=None, max_length=120),
@@ -162,7 +178,8 @@ async def list_advisories(
 
 
 @router.post("/feedback")
-async def submit_feedback(body: FeedbackRequest) -> dict:
+async def submit_feedback(request: Request, body: FeedbackRequest) -> dict:
+    limit(request, "feedback", 20)
     if not database.database_available():
         return fallback_response({"saved": False})
 
@@ -182,9 +199,11 @@ async def submit_feedback(body: FeedbackRequest) -> dict:
 
 @router.get("/alerts")
 async def get_crop_alerts(
+    request: Request,
     district: str | None = Query(default=None, max_length=120),
     crop: str | None = Query(default=None, max_length=100),
 ) -> dict:
+    limit(request, "alerts", 60)
     if not database.database_available():
         return fallback_response([])
 

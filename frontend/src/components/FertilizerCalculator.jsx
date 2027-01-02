@@ -1,245 +1,121 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
-// Approximate N-P2O5-K2O rates (kg/acre) based on general Telangana/Vikaspedia guides.
-// Always verify against current PJTSAU Vyavasaya Panchangam / soil test / AEO-KVK advice.
-const RATES = {
-  paddy: {
-    label: { en: "Paddy", te: "వరి" },
-    variants: {
-      low: {
-        label: { en: "Lower N rate (48-24-20)", te: "తక్కువ నత్రజని (48-24-20)" },
-        npk: [48, 24, 20],
-        splits: [
-          { stage: { en: "At transplanting", te: "నాట్లు వేసేటప్పుడు" }, n: 0.33, p: 1, k: 0.5 },
-          { stage: { en: "Active tillering", te: "పిలకల దశ" }, n: 0.33, p: 0, k: 0 },
-          { stage: { en: "Panicle initiation", te: "కంకి ఏర్పడే దశ" }, n: 0.34, p: 0, k: 0.5 },
-        ],
-      },
-      high: {
-        label: { en: "Higher N rate (60-24-20)", te: "ఎక్కువ నత్రజని (60-24-20)" },
-        npk: [60, 24, 20],
-        splits: [
-          { stage: { en: "At transplanting", te: "నాట్లు వేసేటప్పుడు" }, n: 0.33, p: 1, k: 0.5 },
-          { stage: { en: "Active tillering", te: "పిలకల దశ" }, n: 0.33, p: 0, k: 0 },
-          { stage: { en: "Panicle initiation", te: "కంకి ఏర్పడే దశ" }, n: 0.34, p: 0, k: 0.5 },
-        ],
-      },
-    },
-  },
-  cotton: {
-    label: { en: "Cotton (Bt / Hybrid)", te: "పత్తి (Bt / హైబ్రిడ్)" },
-    variants: {
-      standard: {
-        label: { en: "General (48-24-24)", te: "సాధారణ (48-24-24)" },
-        npk: [48, 24, 24],
-        splits: [
-          { stage: { en: "Basal / Sowing", te: "విత్తేటప్పుడు" }, n: 0.25, p: 1, k: 0.25 },
-          { stage: { en: "30 days (Square formation)", te: "30 రోజులు (మొగ్గ దశ)" }, n: 0.25, p: 0, k: 0.25 },
-          { stage: { en: "60 days (Flowering)", te: "60 రోజులు (పూత దశ)" }, n: 0.25, p: 0, k: 0.25 },
-          { stage: { en: "90 days (Boll development)", te: "90 రోజులు (కాయ దశ)" }, n: 0.25, p: 0, k: 0.25 },
-        ],
-      },
-    },
-  },
-  maize: {
-    label: { en: "Maize", te: "మొక్కజొన్న" },
-    variants: {
-      kharif: {
-        label: { en: "Kharif (72-24-20)", te: "ఖరీఫ్ / వానాకాలం (72-24-20)" },
-        npk: [72, 24, 20],
-        splits: [
-          { stage: { en: "Basal / Sowing", te: "విత్తేటప్పుడు" }, n: 0.33, p: 1, k: 1 },
-          { stage: { en: "Knee-high (~30 days)", te: "మోకాలి ఎత్తు (~30 రోజులు)" }, n: 0.33, p: 0, k: 0 },
-          { stage: { en: "Tasseling (~50 days)", te: "పూత దశ (~50 రోజులు)" }, n: 0.34, p: 0, k: 0 },
-        ],
-      },
-      rabi: {
-        label: { en: "Rabi (80-32-32)", te: "రబీ / యాసంగి (80-32-32)" },
-        npk: [80, 32, 32],
-        splits: [
-          { stage: { en: "Basal / Sowing", te: "విత్తేటప్పుడు" }, n: 0.33, p: 1, k: 1 },
-          { stage: { en: "Knee-high (~30 days)", te: "మోకాలి ఎత్తు (~30 రోజులు)" }, n: 0.33, p: 0, k: 0 },
-          { stage: { en: "Tasseling (~50 days)", te: "పూత దశ (~50 రోజులు)" }, n: 0.34, p: 0, k: 0 },
-        ],
-      },
-    },
-  },
-  chilli: {
-    label: { en: "Chilli", te: "మిరప" },
-    variants: {
-      rainfed: {
-        label: { en: "Rainfed (24-16-20)", te: "వర్షాధారం (24-16-20)" },
-        npk: [24, 16, 20],
-        splits: [
-          { stage: { en: "Basal / Transplanting", te: "నాట్లు వేసేటప్పుడు" }, n: 0.34, p: 1, k: 0.5 },
-          { stage: { en: "30 days", te: "30 రోజులు" }, n: 0.33, p: 0, k: 0.25 },
-          { stage: { en: "60 days", te: "60 రోజులు" }, n: 0.33, p: 0, k: 0.25 },
-        ],
-      },
-      irrigated: {
-        label: { en: "Irrigated (121-24-49)", te: "నీటిపారుదల (121-24-49)" },
-        npk: [121, 24, 49],
-        splits: [
-          { stage: { en: "Basal / Transplanting", te: "నాట్లు వేసేటప్పుడు" }, n: 0.34, p: 1, k: 0.5 },
-          { stage: { en: "30 days", te: "30 రోజులు" }, n: 0.33, p: 0, k: 0.25 },
-          { stage: { en: "60 days", te: "60 రోజులు" }, n: 0.33, p: 0, k: 0.25 },
-        ],
-      },
-    },
-  },
+// Approximate doses in kg per acre: n, p (P2O5), k (K2O).
+// Review with your AEO/KVK against the current PJTSAU Vyavasaya Panchangam.
+// splits: [timing key, share of N, share of K]. All P (as DAP) goes in the first dose.
+const PADDY_SPLITS = [["planting", 1 / 3, 0.5], ["tillering", 1 / 3, 0], ["panicle", 1 / 3, 0.5]];
+const COTTON_SPLITS = [["sowing", 0, 0], ...["d20", "d40", "d60", "d80"].map((d) => [d, 0.25, 0.25])];
+const CHILLI_SPLITS = ["planting", "d30", "d51", "d72"].map((d) => [d, 0.25, 0.25]);
+const MAIZE_SPLITS = [["sowing", 1 / 3, 1], ["knee", 1 / 3, 0], ["flower", 1 / 3, 0]];
+
+const CROPS = {
+  paddy: { en: "Paddy", te: "వరి", splits: PADDY_SPLITS, types: [
+    { en: "Lower nitrogen rate", te: "తక్కువ నత్రజని మోతాదు", n: 48, p: 24, k: 20 },
+    { en: "Higher nitrogen rate", te: "ఎక్కువ నత్రజని మోతాదు", n: 60, p: 24, k: 20 }] },
+  cotton: { en: "Cotton", te: "పత్తి", splits: COTTON_SPLITS, types: [
+    { en: "Bt / hybrid", te: "బి.టి / హైబ్రిడ్", n: 48, p: 24, k: 24 }] },
+  chilli: { en: "Chilli", te: "మిరప", splits: CHILLI_SPLITS, types: [
+    { en: "Irrigated", te: "నీటి వసతి", n: 121, p: 24, k: 49 },
+    { en: "Rainfed", te: "వర్షాధారం", n: 24, p: 16, k: 20 }] },
+  maize: { en: "Maize", te: "మొక్కజొన్న", splits: MAIZE_SPLITS, types: [
+    { en: "Kharif (Vanakalam)", te: "ఖరీఫ్ (వానాకాలం)", n: 72, p: 24, k: 20 },
+    { en: "Rabi (Yasangi)", te: "రబీ (యాసంగి)", n: 80, p: 32, k: 32 }] },
 };
 
-function calcFertilizers([n, p, k], totalAcres) {
-  const dap = (p / 0.46) * totalAcres;
-  const nFromDap = dap * 0.18;
-  const urea = Math.max(0, (n * totalAcres - nFromDap) / 0.46);
-  const mop = (k / 0.6) * totalAcres;
-  return { urea, dap, mop };
+const L = {
+  en: { title: "Fertilizer calculator", crop: "Crop", type: "Type / season", acres: "Acres", guntas: "Guntas", total: "Total", when: "When", urea: "Urea", dap: "DAP", mop: "MOP (potash)",
+    invalid: "Enter a land area above zero.", bags: "bags", bagNote: "Bag sizes: urea 45 kg, DAP and MOP 50 kg. Check the size printed on your bag.",
+    note: "Approximate general doses, not a prescription. Soil test results and your AEO/KVK advice come first. If you use SSP or complex fertilizers, these amounts change.",
+    sowing: "At sowing", planting: "At transplanting", tillering: "Active tillering", panicle: "Panicle initiation", knee: "Knee-high stage", flower: "Flowering",
+    d20: "20 days after sowing", d40: "40 days after sowing", d60: "60 days after sowing", d80: "80 days after sowing",
+    d30: "30 days after planting", d51: "About 51 days after planting", d72: "About 72 days after planting" },
+  te: { title: "ఎరువుల లెక్కింపు", crop: "పంట", type: "రకం / కాలం", acres: "ఎకరాలు", guntas: "గుంటలు", total: "మొత్తం", when: "ఎప్పుడు", urea: "యూరియా", dap: "డీఏపీ (DAP)", mop: "పొటాష్ (MOP)",
+    invalid: "సున్నా కంటే ఎక్కువ విస్తీర్ణం నమోదు చేయండి.", bags: "బస్తాలు", bagNote: "బస్తా బరువు: యూరియా 45 కిలోలు, డీఏపీ, MOP 50 కిలోలు. మీ బస్తాపై ముద్రించిన బరువు చూడండి.",
+    note: "ఇవి సుమారు సాధారణ మోతాదులు మాత్రమే. భూసార పరీక్ష ఫలితాలు, మీ AEO/KVK సలహాకే ప్రాధాన్యం ఇవ్వండి. SSP లేదా కాంప్లెక్స్ ఎరువులు వాడితే ఈ పరిమాణాలు మారుతాయి.",
+    sowing: "విత్తే సమయంలో", planting: "నాటే సమయంలో", tillering: "పిలకల దశ", panicle: "అంకురం ఏర్పడే దశ", knee: "మోకాలు ఎత్తు దశ", flower: "పూత దశ",
+    d20: "విత్తిన 20 రోజులకు", d40: "విత్తిన 40 రోజులకు", d60: "విత్తిన 60 రోజులకు", d80: "విత్తిన 80 రోజులకు",
+    d30: "నాటిన 30 రోజులకు", d51: "నాటిన సుమారు 51 రోజులకు", d72: "నాటిన సుమారు 72 రోజులకు" },
+};
+
+export function schedule(dose, splits, area) {
+  const dap = dose.p / 0.46;
+  const dapN = dap * 0.18;
+  const [, firstN] = splits[0];
+  // Nitrogen already in DAP is subtracted so it is not applied twice.
+  const firstDoseN = Math.max(dose.n * firstN, dapN);
+  const restShare = 1 - firstN;
+  return splits.map(([when, n, k], i) => ({
+    when,
+    urea: (area * (i === 0 ? firstDoseN - dapN : ((dose.n - firstDoseN) * n) / restShare)) / 0.46,
+    dap: i === 0 ? area * dap : 0,
+    mop: (area * dose.k * k) / 0.6,
+  }));
 }
 
-const fmt = (val) => (val > 0.05 ? `${val.toFixed(1)} kg` : "-");
-
-export default function FertilizerCalculator({ language = "en" }) {
-  const te = language === "te";
+export default function FertilizerCalculator({ language = "en", embedded = false }) {
   const [crop, setCrop] = useState("paddy");
-  const [variant, setVariant] = useState("low");
+  const [type, setType] = useState(0);
   const [acres, setAcres] = useState("1");
   const [guntas, setGuntas] = useState("0");
-
-  const cropObj = RATES[crop];
-  const variantKeys = Object.keys(cropObj.variants);
-  const activeVariantKey = variantKeys.includes(variant) ? variant : variantKeys[0];
-  const activeVariant = cropObj.variants[activeVariantKey];
-
-  const totalAcres = useMemo(() => {
-    const a = Math.max(0, Number(acres) || 0);
-    const g = Math.max(0, Number(guntas) || 0);
-    return a + g / 40;
-  }, [acres, guntas]);
-
-  const rows = useMemo(() => {
-    const [nTotal, pTotal, kTotal] = activeVariant.npk;
-    return activeVariant.splits.map((s) => ({
-      stage: te ? s.stage.te : s.stage.en,
-      ...calcFertilizers([nTotal * s.n, pTotal * s.p, kTotal * s.k], totalAcres),
-    }));
-  }, [activeVariant, totalAcres, te]);
-
-  const totals = useMemo(() => {
-    return rows.reduce(
-      (acc, r) => ({
-        urea: acc.urea + r.urea,
-        dap: acc.dap + r.dap,
-        mop: acc.mop + r.mop,
-      }),
-      { urea: 0, dap: 0, mop: 0 }
-    );
-  }, [rows]);
-
-  function handleCropChange(nextCrop) {
-    setCrop(nextCrop);
-    setVariant(Object.keys(RATES[nextCrop].variants)[0]);
-  }
+  const lang = language === "te" ? "te" : "en";
+  const t = L[lang];
+  const info = CROPS[crop];
+  const area = Math.max(0, Number(acres) || 0) + Math.max(0, Number(guntas) || 0) / 40;
+  const rows = schedule(info.types[type] || info.types[0], info.splits, area);
+  const sum = (key) => rows.reduce((total, r) => total + r[key], 0);
+  // Bag sizes: urea 45 kg, DAP and MOP 50 kg.
+  const amt = (v, bag) => (v > 0.05
+    ? <>{v.toFixed(1)} kg<span className="block text-xs text-slate-600">≈ {(v / bag).toFixed(2)} {t.bags}</span></>
+    : "-");
+  const field = "mt-1 min-h-12 w-full rounded-xl border bg-white p-3";
 
   return (
-    <section className="mx-auto my-6 max-w-3xl px-4 print:hidden">
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-        <h2 className="mb-4 text-lg font-bold text-emerald-900">
-          🧮 {te ? "ఎరువుల లెక్కల యంత్రం" : "Fertilizer Calculator"}
-        </h2>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block text-sm font-semibold">
-            {te ? "పంట" : "Crop"}
-            <select
-              value={crop}
-              onChange={(e) => handleCropChange(e.target.value)}
-              className="mt-1 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3"
-            >
-              {Object.entries(RATES).map(([id, obj]) => (
-                <option key={id} value={id}>
-                  {te ? obj.label.te : obj.label.en}
-                </option>
-              ))}
+    <section className={embedded ? "" : "mx-auto my-6 max-w-3xl px-4 print:hidden"}>
+      <div className="space-y-3 rounded-2xl border bg-white p-4 shadow-sm">
+        <h2 className="text-lg font-bold text-emerald-900">🧮 {t.title}</h2>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="text-sm font-semibold">{t.crop}
+            <select className={field} value={crop} onChange={(e) => { setCrop(e.target.value); setType(0); }}>
+              {Object.entries(CROPS).map(([id, c]) => <option key={id} value={id}>{c[lang]}</option>)}
             </select>
           </label>
-
-          <label className="block text-sm font-semibold">
-            {te ? "రకం / సీజన్" : "Type / season"}
-            <select
-              value={activeVariantKey}
-              onChange={(e) => setVariant(e.target.value)}
-              className="mt-1 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3"
-            >
-              {Object.entries(cropObj.variants).map(([id, v]) => (
-                <option key={id} value={id}>
-                  {te ? v.label.te : v.label.en}
-                </option>
-              ))}
+          <label className="text-sm font-semibold">{t.type}
+            <select className={field} value={type} onChange={(e) => setType(Number(e.target.value))}>
+              {info.types.map((v, i) => <option key={i} value={i}>{v[lang]}</option>)}
             </select>
           </label>
-
-          <label className="block text-sm font-semibold">
-            {te ? "ఎకరాలు" : "Acres"}
-            <input
-              type="number"
-              min="0"
-              step="0.5"
-              value={acres}
-              onChange={(e) => setAcres(e.target.value)}
-              className="mt-1 min-h-12 w-full rounded-xl border border-slate-300 px-3"
-            />
+          <label className="text-sm font-semibold">{t.acres}
+            <input className={field} type="number" min="0" step="1" inputMode="decimal" value={acres} onChange={(e) => setAcres(e.target.value)} />
           </label>
-
-          <label className="block text-sm font-semibold">
-            {te ? "గుంటలు (40 గుంటలు = 1 ఎకరం)" : "Guntas (40 guntas = 1 acre)"}
-            <input
-              type="number"
-              min="0"
-              max="39"
-              step="1"
-              value={guntas}
-              onChange={(e) => setGuntas(e.target.value)}
-              className="mt-1 min-h-12 w-full rounded-xl border border-slate-300 px-3"
-            />
+          <label className="text-sm font-semibold">{t.guntas}
+            <input className={field} type="number" min="0" max="39" step="1" inputMode="numeric" value={guntas} onChange={(e) => setGuntas(e.target.value)} />
           </label>
         </div>
 
-        <div className="mt-5 overflow-x-auto">
-          <table className="w-full min-w-[360px] border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b bg-emerald-50 text-emerald-950">
-                <th className="p-2.5 font-bold">{te ? "సమయం" : "When"}</th>
-                <th className="p-2.5 font-bold">{te ? "యూరియా" : "Urea"}</th>
-                <th className="p-2.5 font-bold">DAP</th>
-                <th className="p-2.5 font-bold">{te ? "MOP (పొటాష్)" : "MOP (potash)"}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {rows.map((r, i) => (
-                <tr key={i}>
-                  <td className="p-2.5 font-medium text-slate-800">{r.stage}</td>
-                  <td className="p-2.5">{fmt(r.urea)}</td>
-                  <td className="p-2.5">{fmt(r.dap)}</td>
-                  <td className="p-2.5">{fmt(r.mop)}</td>
+        {area > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead><tr className="border-b">
+                {[t.when, t.urea, t.dap, t.mop].map((h) => <th key={h} className="p-2">{h}</th>)}
+              </tr></thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.when} className="border-b">
+                    <td className="p-2">{t[r.when]}</td>
+                    <td className="p-2">{amt(r.urea, 45)}</td><td className="p-2">{amt(r.dap, 50)}</td><td className="p-2">{amt(r.mop, 50)}</td>
+                  </tr>
+                ))}
+                <tr className="font-bold">
+                  <td className="p-2">{t.total}</td>
+                  <td className="p-2">{amt(sum("urea"), 45)}</td><td className="p-2">{amt(sum("dap"), 50)}</td><td className="p-2">{amt(sum("mop"), 50)}</td>
                 </tr>
-              ))}
-              <tr className="bg-slate-50 font-bold text-slate-900">
-                <td className="p-2.5">{te ? "మొత్తం" : "Total"}</td>
-                <td className="p-2.5">{fmt(totals.urea)}</td>
-                <td className="p-2.5">{fmt(totals.dap)}</td>
-                <td className="p-2.5">{fmt(totals.mop)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+              </tbody>
+            </table>
+          </div>
+        ) : <p role="status">{t.invalid}</p>}
 
-        <p className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
-          ⚠️{" "}
-          {te
-            ? "ఇవి సాధారణ సుమారు మోతాదులు మాత్రమే, ఖచ్చితమైన సిఫార్సు కాదు. నేల పరీక్ష ఫలితాలు మరియు మీ AEO/KVK సలహాను ముందుగా పాటించండి. SSP లేదా కాంప్లెక్స్ ఎరువులు వాడితే ఈ పరిమాణాలు మారుతాయి."
-            : "Approximate general doses, not a prescription. Soil test results and your AEO/KVK advice come first. If you use SSP or complex fertilizers, these amounts change."}
-        </p>
+        <p className="text-xs leading-5 text-slate-600">{t.bagNote}</p>
+        <p className="text-xs leading-5 text-amber-900">⚠️ {t.note}</p>
       </div>
     </section>
   );

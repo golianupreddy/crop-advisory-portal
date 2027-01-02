@@ -1,5 +1,4 @@
-﻿const API_BASE = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000")
-  .replace(/\/+$/, "");
+﻿import { API_BASE } from "./config";
 
 export class ApiError extends Error {
   constructor(message, status = 500, body = null) {

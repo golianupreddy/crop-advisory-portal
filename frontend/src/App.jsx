@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { warmUpServer } from "./api";
 import { UI } from "./i18n";
-import { loadLang, saveLang } from "./storage";
+import { addHistory, loadHistory, loadLang, saveHistory, saveLang } from "./storage";
 import AppShell from "./components/AppShell";
 import OfflineNotice from "./components/OfflineNotice";
 import AdvisoryForm from "./components/AdvisoryForm";
-import FertilizerCalculator from "./components/FertilizerCalculator";
+import CalculatorHub from "./components/CalculatorHub";
 import DiseaseLibrary from "./components/DiseaseLibrary";
 import HistoryPanel from "./components/HistoryPanel";
 
@@ -19,21 +19,21 @@ export default function App() {
     saveLang(lang);
   }, [lang]);
 
-  const [history, setHistory] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("advisoryHistory") || "[]");
-    } catch {
-      return [];
-    }
-  });
+  // One history list for the whole app. AdvisoryForm adds to it, the History tab edits it.
+  const [history, setHistory] = useState(loadHistory);
+  const [viewing, setViewing] = useState(null);
 
-  function saveHistory(next) {
-    setHistory(next);
-    try {
-      localStorage.setItem("advisoryHistory", JSON.stringify(next));
-    } catch {
-      // Ignore storage quota errors
-    }
+  function handleAdvisoryCreated(entry) {
+    setHistory(addHistory(entry));
+  }
+
+  function handleHistoryChange(next) {
+    setHistory(saveHistory(next));
+  }
+
+  function handleView(entry) {
+    setViewing({ ...entry }); // new object each time so the same record can be reopened
+    setActiveTab("home");
   }
 
   const [server, setServer] = useState("checking");
@@ -68,7 +68,7 @@ export default function App() {
       activeTab={activeTab}
       onTabChange={setActiveTab}
     >
-      <OfflineNotice />
+      <OfflineNotice language={lang} />
 
       {(server === "waking" || server === "offline") && activeTab === "home" && (
         <div role="status" className="mx-auto mt-3 max-w-3xl px-4 print:hidden">
@@ -97,14 +97,23 @@ export default function App() {
         </div>
       )}
 
-      {activeTab === "home" && <AdvisoryForm language={lang} />}
+      {/* Kept mounted so typing and results survive a visit to another tab. */}
+      <div hidden={activeTab !== "home"}>
+        <AdvisoryForm
+          language={lang}
+          history={history}
+          onAdvisoryCreated={handleAdvisoryCreated}
+          viewEntry={viewing}
+        />
+      </div>
       {activeTab === "library" && <DiseaseLibrary language={lang} />}
-      {activeTab === "calculator" && <FertilizerCalculator language={lang} />}
+      {activeTab === "calculator" && <CalculatorHub language={lang} />}
       {activeTab === "history" && (
         <HistoryPanel
           language={lang}
           items={history}
-          onItemsChange={saveHistory}
+          onItemsChange={handleHistoryChange}
+          onView={handleView}
         />
       )}
 

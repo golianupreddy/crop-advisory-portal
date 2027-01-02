@@ -41,24 +41,3 @@ export function normalizeAdvisory(a = {}, t) {
     escalate: a.escalation_required === true || a.confidence_level === "low",
   };
 }
-
-export function advisoryToText(entry, t) {
-  const a = normalizeAdvisory(entry.advisory || entry.result || entry, t);
-  const i = entry.input || {};
-  const block = (title, value) => {
-    const items = list(value);
-    return items.length ? `${title}:\n${items.map((x) => `- ${x}`).join("\n")}` : "";
-  };
-  return [
-    t.title,
-    `${t.forCrop}: ${i.crop || "-"} | ${t.forLocation}: ${i.location || "-"}`,
-    block(t.summary, a.summary),
-    block(t.causes, a.likely_causes),
-    block(t.checklist, a.inspection_checklist),
-    block(t.actions, a.recommended_steps),
-    block(t.safety, a.safety_note),
-    block(t.plan, a.seven_day_plan),
-    block(t.expert, a.expert_contact),
-    t.footer,
-  ].filter(Boolean).join("\n\n");
-}

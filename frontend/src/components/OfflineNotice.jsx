@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
 
-export default function OfflineNotice() {
-  const [offline, setOffline] = useState(!navigator.onLine);
+const TEXT = {
+  en: "Offline mode: the library, calculators and saved advisories work. New AI advisories need internet.",
+  te: "ఆఫ్‌లైన్ మోడ్: లైబ్రరీ, కాలిక్యులేటర్లు, సేవ్ చేసిన సలహాలు పనిచేస్తాయి. కొత్త AI సలహాలకు ఇంటర్నెట్ కావాలి.",
+};
+
+export default function OfflineNotice({ language = "en" }) {
+  const [offline, setOffline] = useState(typeof navigator !== "undefined" && navigator.onLine === false);
 
   useEffect(() => {
-    const update = () => setOffline(!navigator.onLine);
+    const update = () => setOffline(navigator.onLine === false);
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
-
+    update();
     return () => {
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
@@ -16,12 +21,10 @@ export default function OfflineNotice() {
 
   if (!offline) return null;
 
+  // In normal flow (not fixed) so it never covers the header or the language buttons.
   return (
-    <div
-      role="status"
-      className="fixed inset-x-0 top-0 z-50 bg-amber-100 px-4 py-2 text-center text-sm text-amber-950"
-    >
-      Offline mode: saved app features work; new AI advisories need internet.
+    <div role="status" className="mx-4 mt-3 rounded-xl bg-amber-100 px-4 py-3 text-center text-sm text-amber-950 print:hidden">
+      {TEXT[language === "te" ? "te" : "en"]}
     </div>
   );
 }

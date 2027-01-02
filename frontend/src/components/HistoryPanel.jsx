@@ -90,7 +90,8 @@ function whatsappUrl(item, isTe) {
 export default function HistoryPanel({
   language = "en",
   items = [],
-  onItemsChange
+  onItemsChange,
+  onView
 }) {
   const isTe = language === "te";
   const [query, setQuery] = useState("");
@@ -176,7 +177,7 @@ export default function HistoryPanel({
               setCompareMode((value) => !value);
               setSelectedIds([]);
             }}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
+            className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
           >
             {compareMode
               ? isTe ? "పోలిక ఆపండి" : "Exit compare"
@@ -187,7 +188,7 @@ export default function HistoryPanel({
             <button
               type="button"
               onClick={clearAll}
-              className="rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-700"
+              className="min-h-11 rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-700"
             >
               {isTe ? "అన్నీ తొలగించు" : "Clear all"}
             </button>
@@ -278,7 +279,7 @@ export default function HistoryPanel({
 
                 <div className="mt-3 flex flex-wrap gap-2">
                   {compareMode && (
-                    <label className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                    <label className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -289,11 +290,21 @@ export default function HistoryPanel({
                     </label>
                   )}
 
+                  {onView && (
+                    <button
+                      type="button"
+                      onClick={() => onView(item)}
+                      className="min-h-11 rounded-lg border border-green-700 px-3 py-2 text-sm font-medium text-green-800"
+                    >
+                      {isTe ? "చూడండి" : "View"}
+                    </button>
+                  )}
+
                   <a
                     href={whatsappUrl(item, isTe)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="rounded-lg bg-green-700 px-3 py-2 text-sm font-medium text-white"
+                    className="inline-flex min-h-11 items-center rounded-lg bg-green-700 px-3 py-2 text-sm font-medium text-white"
                   >
                     {isTe ? "WhatsAppలో పంచుకోండి" : "Share"}
                   </a>
@@ -301,7 +312,7 @@ export default function HistoryPanel({
                   <button
                     type="button"
                     onClick={() => deleteItem(id)}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700"
+                    className="min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700"
                   >
                     {isTe ? "తొలగించు" : "Delete"}
                   </button>
