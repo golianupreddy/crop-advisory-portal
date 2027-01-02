@@ -43,6 +43,14 @@ export async function fetchWeather(latitude, longitude) {
   return parseResponse(await fetch(`${API_BASE}/api/weather?${query}`));
 }
 
+export async function fetchMandiPrices({ district, commodity, market, limit = 100 } = {}) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (district) params.set("district", district);
+  if (commodity) params.set("commodity", commodity);
+  if (market) params.set("market", market);
+  return parseResponse(await fetch(`${API_BASE}/api/mandi-prices?${params.toString()}`));
+}
+
 export async function submitAdvisory(payload) {
   return parseResponse(await fetch(`${API_BASE}/api/advisory`, {
     method: "POST",

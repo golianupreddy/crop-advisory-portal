@@ -2,6 +2,7 @@ const TABS = [
   { id: "home", en: "Diagnose", te: "నిర్ధారణ", icon: "⌂" },
   { id: "library", en: "Library", te: "సూచిక", icon: "▤" },
   { id: "calculator", en: "Calculator", te: "లెక్కింపు", icon: "▦" },
+  { id: "mandi", en: "Mandi", te: "మార్కెట్", icon: "₹" },
   { id: "history", en: "History", te: "చరిత్ర", icon: "◷" }
 ];
 
@@ -87,7 +88,7 @@ export default function AppShell({
 
 function NavItems({ tabs, activeTab, onTabChange, isTe, vertical = false }) {
   return (
-    <div className={vertical ? "space-y-1" : "grid grid-cols-4"}>
+    <div className={vertical ? "space-y-1" : "grid grid-cols-5"}>
       {tabs.map((tab) => {
         const active = activeTab === tab.id;
         return (

@@ -7,6 +7,7 @@ import OfflineNotice from "./components/OfflineNotice";
 import AdvisoryForm from "./components/AdvisoryForm";
 import CalculatorHub from "./components/CalculatorHub";
 import DiseaseLibrary from "./components/DiseaseLibrary";
+import MandiPrices from "./components/MandiPrices";
 import HistoryPanel from "./components/HistoryPanel";
 
 export default function App() {
@@ -129,6 +130,7 @@ export default function App() {
           initialCrop={calcTarget?.crop}
         />
       )}
+      {activeTab === "mandi" && <MandiPrices language={lang} />}
       {activeTab === "history" && (
         <HistoryPanel
           language={lang}
