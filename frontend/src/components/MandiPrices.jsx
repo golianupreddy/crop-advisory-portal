@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchMandiPrices } from "../api";
+import { MandiSummaryCard, PinButton, SavedChip, SavedEmpty } from "./MandiExtras";
+import { useWatchlist } from "../utils/watchlist";
 
 const CACHE_KEY = "cropadvisor.mandi-prices.v1";
 
@@ -48,7 +50,7 @@ const text = {
     crop: "పంట",
     allDistricts: "అన్ని జిల్లాలు",
     allCrops: "అన్ని పంటలు",
-    refresh: "ధరలను మళ్లీ పొందండి",
+    refresh: "ధరలను మళ్ళీ పొందండి",
     loading: "ప్రస్తుత ధరలు పొందుతున్నాం…",
     offline: "మీరు ఆఫ్‌లైన్‌లో ఉన్నారు. సేవ్ చేసిన ధరలు ఉంటే చూపిస్తున్నాం.",
     empty: "ఈ ఎంపికలకు సరిపడే ధరల వివరాలు లేవు.",
@@ -92,6 +94,9 @@ export default function MandiPrices({ language = "en" }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [online, setOnline] = useState(navigator.onLine);
+
+  const { pinned, isPinned, toggle } = useWatchlist();
+  const [savedOnly, setSavedOnly] = useState(false);
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -158,6 +163,7 @@ export default function MandiPrices({ language = "en" }) {
   }, [online, load]);
 
   const records = data?.records || [];
+  const shown = savedOnly ? records.filter((r) => isPinned(r.commodity)) : records;
 
   return (
     <section className="mx-auto w-full max-w-5xl space-y-4 p-4">
@@ -209,29 +215,50 @@ export default function MandiPrices({ language = "en" }) {
         </label>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <SavedChip
+          active={savedOnly}
+          count={pinned.length}
+          language={lang}
+          onClick={() => setSavedOnly((prev) => !prev)}
+        />
+      </div>
+
       {savedAt && (
         <p className="text-sm text-gray-600">
           {t.saved}: {new Date(savedAt).toLocaleString(lang === "te" ? "te-IN" : "en-IN")}
         </p>
       )}
 
-      {!loading && records.length === 0 && (
+      {shown.length > 0 && <MandiSummaryCard records={shown} language={lang} />}
+
+      {savedOnly && pinned.length === 0 && <SavedEmpty language={lang} />}
+
+      {!loading && shown.length === 0 && !(savedOnly && pinned.length === 0) && (
         <p className="rounded-lg border p-4">
           {data ? t.empty : error ? t.error : t.noSaved}
         </p>
       )}
 
       <div className="grid gap-3">
-        {records.map((row, index) => (
+        {shown.map((row, index) => (
           <article
             key={`${row.district}-${row.market}-${row.commodity}-${row.arrival_date}-${index}`}
             className="rounded-xl border bg-white p-4 shadow-sm"
           >
-            <div className="flex flex-wrap justify-between gap-2">
-              <h2 className="font-semibold">
-                {row.commodity || "—"} · {row.market || "—"}
-              </h2>
-              <span className="text-sm text-gray-600">{row.district}</span>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="font-semibold">
+                  {row.commodity || "—"} · {row.market || "—"}
+                </h2>
+                <p className="text-sm text-gray-600">{row.district}</p>
+              </div>
+              <PinButton
+                commodity={row.commodity}
+                pinned={isPinned(row.commodity)}
+                onToggle={toggle}
+                language={lang}
+              />
             </div>
 
             <p className="mt-1 text-sm text-gray-600">
