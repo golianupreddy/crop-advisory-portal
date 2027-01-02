@@ -1,3 +1,4 @@
+import asyncio
 import os
 import time
 from datetime import datetime, timezone
@@ -89,20 +90,41 @@ async def get_mandi_prices(
     if commodity:
         params["filters[commodity]"] = commodity.strip()
 
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            response = await client.get(RESOURCE_URL, params=params)
-            response.raise_for_status()
-            payload = response.json()
-    except httpx.HTTPStatusError as exc:
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": "Mozilla/5.0 (compatible; TelanganaCropAdvisory/1.0)",
+    }
+    timeout = httpx.Timeout(35.0, connect=10.0)
+
+    payload = None
+    last_error: Exception | None = None
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+                response = await client.get(RESOURCE_URL, params=params, headers=headers)
+                response.raise_for_status()
+                payload = response.json()
+                break
+        except httpx.HTTPStatusError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"data.gov.in HTTP {exc.response.status_code}: {exc.response.text[:250]}",
+            )
+        except (httpx.ReadTimeout, httpx.ConnectTimeout) as exc:
+            last_error = exc
+            if attempt == 0:
+                await asyncio.sleep(1.5)
+                continue
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"data.gov.in error: {type(exc).__name__}: {exc}",
+            )
+
+    if payload is None:
         raise HTTPException(
-            status_code=502,
-            detail=f"data.gov.in HTTP {exc.response.status_code}: {exc.response.text[:250]}",
-        )
-    except (httpx.HTTPError, ValueError) as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"data.gov.in error: {type(exc).__name__}: {exc}",
+            status_code=504,
+            detail=f"data.gov.in timed out after retry: {type(last_error).__name__}",
         )
 
     if not isinstance(payload, dict) or not isinstance(payload.get("records"), list):
