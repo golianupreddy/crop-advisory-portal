@@ -315,15 +315,22 @@ async def get_weather(
         "longitude": longitude,
         "current": "temperature_2m,relative_humidity_2m,wind_speed_10m",
         "hourly": "precipitation_probability",
-        "forecast_days": 1,
+        "forecast_days": 2,
         "timezone": "auto",
     }
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": "Mozilla/5.0 (compatible; TelanganaCropAdvisory/1.0)",
+    }
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as client:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(15.0, connect=8.0),
+            follow_redirects=True,
+        ) as client:
             response = await client.get(
                 "https://api.open-meteo.com/v1/forecast",
                 params=params,
-                headers={"Accept": "application/json"},
+                headers=headers,
             )
         response.raise_for_status()
         body = response.json()
@@ -332,7 +339,7 @@ async def get_weather(
 
         times = hourly.get("time") or []
         probs = hourly.get("precipitation_probability") or []
-        observed_at = current.get("time") or ""
+        observed_at = str(current.get("time") or "")
         current_hour_prefix = observed_at[:13]  # "YYYY-MM-DDTHH"
 
         probability = None
@@ -352,9 +359,18 @@ async def get_weather(
             observed_at=current.get("time"),
             source="Open-Meteo model forecast",
         )
-    except (httpx.HTTPError, ValueError, KeyError):
+    except httpx.HTTPStatusError as exc:
+        logger.exception("Weather HTTP error")
+        raise HTTPException(
+            status_code=502,
+            detail=f"Open-Meteo HTTP {exc.response.status_code}: {exc.response.text[:200]}",
+        )
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
         logger.exception("Weather lookup failed")
-        raise HTTPException(status_code=503, detail="Weather is temporarily unavailable.")
+        raise HTTPException(
+            status_code=503,
+            detail=f"Weather error: {type(exc).__name__}: {exc}",
+        )
 
 
 async def generate_advisory(
